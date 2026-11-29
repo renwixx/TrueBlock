@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
 				if (res.resultCode == RESULT_OK)
 					AdBlockVpnService.start(this@MainActivity)
 				else
-					vm.postMessage("VPN permission denied")
+					vm.postMessage(vm.currentStrings().sys.msgVpnDenied)
 			}
 
 			fun launchVpnConsentOrStart() {
@@ -177,13 +177,14 @@ class MainActivity : ComponentActivity() {
 			) { uri ->
 				if (uri != null) {
 					scope.launch(Dispatchers.IO) {
+						val s = vm.currentStrings().sys
 						runCatching {
-							val bytes = vm.ca.getPemBytes() ?: throw IllegalStateException("CA certificate is not generated")
-							val out = contentResolver.openOutputStream(uri) ?: throw IllegalStateException("Cannot open output file")
+							val bytes = vm.ca.getPemBytes() ?: throw IllegalStateException(s.msgCaNotGen)
+							val out = contentResolver.openOutputStream(uri) ?: throw IllegalStateException(s.msgFileOpenFailed)
 							out.use { it.write(bytes) }
-							vm.postMessage("Saved CA certificate")
+							vm.postMessage(s.msgCaSaved)
 						}.onFailure { e ->
-							vm.postMessage("Save failed: ${e.message}")
+							vm.postMessage("${s.msgSaveFailed}: ${e.message}")
 						}
 					}
 				}
@@ -195,13 +196,14 @@ class MainActivity : ComponentActivity() {
 				if (uri != null) {
 					val chosen = pendingExportSections
 					scope.launch(Dispatchers.IO) {
+						val s = vm.currentStrings().sys
 						runCatching {
 							val json = vm.buildBackupJson(chosen)
-							val out = contentResolver.openOutputStream(uri) ?: throw IllegalStateException("Cannot open output file")
+							val out = contentResolver.openOutputStream(uri) ?: throw IllegalStateException(s.msgFileOpenFailed)
 							out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-							vm.postMessage("Backup exported")
+							vm.postMessage(s.msgBackupExported)
 						}.onFailure { e ->
-							vm.postMessage("Export failed: ${e.message}")
+							vm.postMessage("${s.msgExportFailed}: ${e.message}")
 						}
 					}
 				}
@@ -212,14 +214,15 @@ class MainActivity : ComponentActivity() {
 			) { uri ->
 				if (uri != null) {
 					scope.launch(Dispatchers.IO) {
+						val s = vm.currentStrings().sys
 						runCatching {
 							val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
 							if (!text.isNullOrBlank())
 								vm.stageBackupImport(text)
 							else
-								vm.postMessage("Selected file is empty")
+								vm.postMessage(s.msgFileEmpty)
 						}.onFailure { e ->
-							vm.postMessage("Import error: ${e.message}")
+							vm.postMessage("${s.msgImportError}: ${e.message}")
 						}
 					}
 				}
@@ -294,36 +297,36 @@ class MainActivity : ComponentActivity() {
 								NavigationBarItem(
 									selected = selectedTab == 0,
 									onClick = { navigateTo(0) },
-									icon = { Icon(Icons.Default.Shield, contentDescription = strings.navHome) },
-									label = { Text(strings.navHome, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+									icon = { Icon(Icons.Default.Shield, contentDescription = strings.main.navHome) },
+									label = { Text(strings.main.navHome, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 1,
 									onClick = { navigateTo(1) },
-									icon = { Icon(Icons.Default.BarChart, contentDescription = strings.navActivity) },
-									label = { Text(strings.navActivity, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+									icon = { Icon(Icons.Default.BarChart, contentDescription = strings.main.navActivity) },
+									label = { Text(strings.main.navActivity, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 2,
 									onClick = { navigateTo(2) },
-									icon = { Icon(Icons.Default.PieChart, contentDescription = strings.navAnalytics) },
-									label = { Text(strings.navAnalytics, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+									icon = { Icon(Icons.Default.PieChart, contentDescription = strings.main.navAnalytics) },
+									label = { Text(strings.main.navAnalytics, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 3,
 									onClick = { navigateTo(3, AdvancedSubScreen.HUB) },
-									icon = { Icon(Icons.Default.Tune, contentDescription = strings.navAdvanced) },
-									label = { Text(strings.navAdvanced, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+									icon = { Icon(Icons.Default.Tune, contentDescription = strings.main.navAdvanced) },
+									label = { Text(strings.main.navAdvanced, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 4,
 									onClick = { navigateTo(4) },
-									icon = { Icon(Icons.Default.Settings, contentDescription = strings.navSettings) },
-									label = { Text(strings.navSettings, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+									icon = { Icon(Icons.Default.Settings, contentDescription = strings.main.navSettings) },
+									label = { Text(strings.main.navSettings, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 							}

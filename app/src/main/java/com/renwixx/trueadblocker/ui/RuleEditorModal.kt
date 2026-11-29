@@ -40,6 +40,7 @@ import com.renwixx.trueadblocker.data.MODE_EXACT
 import com.renwixx.trueadblocker.data.MODE_REGEX
 import com.renwixx.trueadblocker.data.MODE_WILDCARD
 import com.renwixx.trueadblocker.engine.RuleEngine
+import com.renwixx.trueadblocker.ui.i18n.tr
 import com.renwixx.trueadblocker.ui.theme.ShieldGreen
 import com.renwixx.trueadblocker.ui.theme.ShieldRed
 
@@ -91,6 +92,9 @@ fun RuleEditorDialog(
 	}
 
 	val accent = MaterialTheme.colorScheme.primary
+	val s = tr()
+	val t = s.tools
+	val m = s.main
 
 	Dialog(
 		onDismissRequest = onDismiss,
@@ -111,13 +115,13 @@ fun RuleEditorDialog(
 					.padding(horizontal = 18.dp, vertical = 16.dp),
 			) {
 				Text(
-					text = if (initialRule != null) "Edit Custom Rule" else "New Custom Rule",
+					text = if (initialRule != null) t.ruleEditTitle else t.ruleNewTitle,
 					fontSize = 19.sp,
 					fontWeight = FontWeight.Bold,
 				)
 
 				Spacer(Modifier.height(12.dp))
-				Text("Action", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				Text(t.ruleAction, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 				FlowRow(
 					horizontalArrangement = Arrangement.spacedBy(8.dp),
 					verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -125,7 +129,7 @@ fun RuleEditorDialog(
 					FilterChip(
 						selected = !isAllow,
 						onClick = { isAllow = false },
-						label = { Text("Block", maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text(t.ruleBlock, maxLines = 1, softWrap = false, fontSize = 13.sp) },
 						colors = FilterChipDefaults.filterChipColors(
 							selectedContainerColor = ShieldRed.copy(alpha = 0.22f),
 							selectedLabelColor = ShieldRed,
@@ -134,7 +138,7 @@ fun RuleEditorDialog(
 					FilterChip(
 						selected = isAllow,
 						onClick = { isAllow = true },
-						label = { Text("Allow (Exception)", maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text(t.ruleAllowException, maxLines = 1, softWrap = false, fontSize = 13.sp) },
 						colors = FilterChipDefaults.filterChipColors(
 							selectedContainerColor = ShieldGreen.copy(alpha = 0.22f),
 							selectedLabelColor = ShieldGreen,
@@ -143,7 +147,7 @@ fun RuleEditorDialog(
 				}
 
 				Spacer(Modifier.height(8.dp))
-				Text("Target Scope", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				Text(t.ruleScope, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 				FlowRow(
 					horizontalArrangement = Arrangement.spacedBy(8.dp),
 					verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -151,7 +155,7 @@ fun RuleEditorDialog(
 					FilterChip(
 						selected = !isRoute,
 						onClick = { isRoute = false },
-						label = { Text("Domain", maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text(t.ruleDomain, maxLines = 1, softWrap = false, fontSize = 13.sp) },
 						colors = FilterChipDefaults.filterChipColors(
 							selectedContainerColor = accent.copy(alpha = 0.22f),
 							selectedLabelColor = accent,
@@ -160,7 +164,7 @@ fun RuleEditorDialog(
 					FilterChip(
 						selected = isRoute,
 						onClick = { isRoute = true },
-						label = { Text("URL / Route", maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text(t.ruleUrlRoute, maxLines = 1, softWrap = false, fontSize = 13.sp) },
 						colors = FilterChipDefaults.filterChipColors(
 							selectedContainerColor = accent.copy(alpha = 0.22f),
 							selectedLabelColor = accent,
@@ -169,7 +173,7 @@ fun RuleEditorDialog(
 				}
 
 				Spacer(Modifier.height(8.dp))
-				Text("Match Mode", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				Text(t.ruleMatchMode, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 				FlowRow(
 					horizontalArrangement = Arrangement.spacedBy(8.dp),
 					verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -177,17 +181,17 @@ fun RuleEditorDialog(
 					FilterChip(
 						selected = matchMode == MODE_EXACT,
 						onClick = { matchMode = MODE_EXACT },
-						label = { Text("Exact", maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text(t.ruleModeExact, maxLines = 1, softWrap = false, fontSize = 13.sp) },
 					)
 					FilterChip(
 						selected = matchMode == MODE_WILDCARD,
 						onClick = { matchMode = MODE_WILDCARD },
-						label = { Text("Wildcard (*, ?)", maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text("${t.ruleModeWildcard} (*, ?)", maxLines = 1, softWrap = false, fontSize = 13.sp) },
 					)
 					FilterChip(
 						selected = matchMode == MODE_REGEX,
 						onClick = { matchMode = MODE_REGEX },
-						label = { Text("Regex", maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text(t.ruleModeRegex, maxLines = 1, softWrap = false, fontSize = 13.sp) },
 					)
 				}
 
@@ -202,11 +206,11 @@ fun RuleEditorDialog(
 					textStyle = TextStyle(fontSize = 13.sp),
 					label = {
 						val hint = when {
-							matchMode == MODE_REGEX -> "Regex (e.g. ^https?://xxx\\.com/ad/.*$)"
-							isRoute && matchMode == MODE_WILDCARD -> "Route pattern (e.g. xxx.com/ad*)"
-							isRoute -> "Exact route (e.g. xxx.com/ad)"
-							matchMode == MODE_WILDCARD -> "Wildcard host (e.g. *.doubleclick.net)"
-							else -> "Exact domain (e.g. ads.example.com)"
+							matchMode == MODE_REGEX -> t.ruleHintRegex
+							isRoute && matchMode == MODE_WILDCARD -> t.ruleHintRouteWild
+							isRoute -> t.ruleHintRouteExact
+							matchMode == MODE_WILDCARD -> t.ruleHintHostWild
+							else -> t.ruleHintHostExact
 						}
 						Text(hint, fontSize = 12.sp, maxLines = 1)
 					},
@@ -215,7 +219,7 @@ fun RuleEditorDialog(
 						if (regexError != null) {
 							Text(regexError, color = ShieldRed, fontSize = 11.sp)
 						} else if (isRoute) {
-							Text("DNS allows resolving the host so HTTPS/HTTP proxy selectively blocks matching routes.", fontSize = 11.sp)
+							Text(t.ruleRouteNote, fontSize = 11.sp)
 						}
 					},
 					singleLine = true,
@@ -227,7 +231,7 @@ fun RuleEditorDialog(
 					value = note,
 					onValueChange = { note = it },
 					textStyle = TextStyle(fontSize = 13.sp),
-					label = { Text("Optional comment / note", fontSize = 12.sp) },
+					label = { Text(t.ruleNoteLabel, fontSize = 12.sp) },
 					singleLine = true,
 					modifier = Modifier.fillMaxWidth(),
 				)
@@ -240,23 +244,23 @@ fun RuleEditorDialog(
 						.background(MaterialTheme.colorScheme.surfaceVariant)
 						.padding(12.dp),
 				) {
-					Text("Live Pattern Tester", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+					Text(t.ruleTesterTitle, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
 					Spacer(Modifier.height(6.dp))
 					OutlinedTextField(
 						value = testSample,
 						onValueChange = { testSample = it },
 						textStyle = TextStyle(fontSize = 13.sp),
-						label = { Text("Test URL or Domain", fontSize = 11.sp) },
+						label = { Text(t.ruleTestInput, fontSize = 11.sp) },
 						singleLine = true,
 						modifier = Modifier.fillMaxWidth(),
 					)
 					Spacer(Modifier.height(6.dp))
 					val statusText = when {
-						pattern.isBlank() -> "Enter a rule pattern above"
-						regexError != null -> "Invalid regex syntax"
-						isTestMatched && isAllow -> "MATCH -> Request will be ALLOWED"
-						isTestMatched -> "MATCH -> Request will be BLOCKED"
-						else -> "NO MATCH -> Rule does not trigger"
+						pattern.isBlank() -> t.ruleTestEnter
+						regexError != null -> t.ruleTestInvalidRegex
+						isTestMatched && isAllow -> t.ruleTestMatchAllow
+						isTestMatched -> t.ruleTestMatchBlock
+						else -> t.ruleTestNoMatch
 					}
 					val statusCol = when {
 						!isTestMatched -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -272,13 +276,13 @@ fun RuleEditorDialog(
 					modifier = Modifier.fillMaxWidth(),
 				) {
 					TextButton(onClick = onDismiss) {
-						Text("Cancel")
+						Text(m.cancel)
 					}
 					TextButton(
 						enabled = pattern.isNotBlank() && regexError == null,
 						onClick = { onSave(previewRule) },
 					) {
-						Text("Save", color = accent, fontWeight = FontWeight.Bold)
+						Text(m.save, color = accent, fontWeight = FontWeight.Bold)
 					}
 				}
 			}

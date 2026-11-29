@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import com.renwixx.trueadblocker.ui.i18n.tr
 
 private val PRESET_SWATCHES = listOf(
 	0xFF2979FF.toInt(),
@@ -71,6 +72,7 @@ fun ColorPickerDialog(
 	var value by remember { mutableFloatStateOf(initHsv[2]) }
 	var hexInput by remember { mutableStateOf("%06X".format(initialArgb and 0xFFFFFF)) }
 
+	val s = tr()
 	val currentColor = Color.hsv(hue, sat, value)
 
 	fun syncHexFromHsv(h: Float, s: Float, v: Float) {
@@ -81,7 +83,7 @@ fun ColorPickerDialog(
 	AlertDialog(
 		onDismissRequest = onDismiss,
 		containerColor = MaterialTheme.colorScheme.surface,
-		title = { Text("Accent Color") },
+		title = { Text(s.sys.accentColor) },
 		text = {
 			Column(modifier = Modifier.fillMaxWidth()) {
 				Canvas(
@@ -224,12 +226,12 @@ fun ColorPickerDialog(
 		},
 		confirmButton = {
 			TextButton(onClick = { onConfirm(currentColor.toArgb()) }) {
-				Text("Apply", color = MaterialTheme.colorScheme.primary)
+				Text(s.main.apply, color = MaterialTheme.colorScheme.primary)
 			}
 		},
 		dismissButton = {
 			TextButton(onClick = onDismiss) {
-				Text("Cancel")
+				Text(s.main.cancel)
 			}
 		},
 	)

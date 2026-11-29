@@ -113,6 +113,8 @@ fun AnalyticsScreen(
 	onOpenAppActivity: (String) -> Unit = {},
 ) {
 	val s = tr()
+	val t = s.tools
+	val m = s.main
 	val totalReq by vm.totalRequests.collectAsState()
 	val totalBlocked by vm.totalBlocked.collectAsState()
 	val totalCname by vm.totalCnameUncloaked.collectAsState()
@@ -142,14 +144,14 @@ fun AnalyticsScreen(
 
 	val blockRatio = if (totalReq > 0L) (totalBlocked.toDouble() * 100.0 / totalReq.toDouble()) else 0.0
 	val fmt = remember { NumberFormat.getIntegerInstance(Locale.US) }
-	val chartFilterLabel = remember(chartAppFilter, labelRev, s.allApps) {
-		if (chartAppFilter.isEmpty()) s.allApps else vm.appLabelFast(chartAppFilter)
+	val chartFilterLabel = remember(chartAppFilter, labelRev, m.allApps) {
+		if (chartAppFilter.isEmpty()) m.allApps else vm.appLabelFast(chartAppFilter)
 	}
 
 	Column(modifier = Modifier.fillMaxSize()) {
-		ScreenHeader(title = s.analyticsTitle) {
+		ScreenHeader(title = t.analyticsTitle) {
 			IconButton(onClick = { vm.refreshAnalytics() }) {
-				Icon(Icons.Default.Refresh, contentDescription = "Refresh analytics")
+				Icon(Icons.Default.Refresh, contentDescription = null)
 			}
 		}
 
@@ -162,16 +164,16 @@ fun AnalyticsScreen(
 
 		Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
 			KpiStatCard(
-				title = s.kpiBlockRatio,
+				title = t.kpiBlockRatio,
 				value = "%.1f%%".format(Locale.US, blockRatio),
 				subtitle = "${fmt.format(totalBlocked)} / ${fmt.format(totalReq)}",
 				valueColor = ShieldRed,
 				modifier = Modifier.weight(1f),
 			)
 			KpiStatCard(
-				title = s.kpiTotalRequests,
+				title = t.kpiTotalRequests,
 				value = fmt.format(totalReq),
-				subtitle = "${fmt.format((totalReq - totalBlocked).coerceAtLeast(0L))} ${s.kpiAllowed}",
+				subtitle = "${fmt.format((totalReq - totalBlocked).coerceAtLeast(0L))} ${t.kpiAllowed}",
 				valueColor = accent,
 				modifier = Modifier.weight(1f),
 			)
@@ -181,18 +183,18 @@ fun AnalyticsScreen(
 
 		Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
 			KpiStatCard(
-				title = s.kpiTrackerParams,
+				title = t.kpiTrackerParams,
 				value = fmt.format(totalParams),
-				subtitle = if (cfg.isRemoveTrackParams) s.kpiTapToEditRules else s.kpiCleanerDisabled,
+				subtitle = if (cfg.isRemoveTrackParams) t.kpiTapToEditRules else t.kpiCleanerDisabled,
 				valueColor = ShieldGreen,
 				modifier = Modifier
 					.weight(1f)
 					.clickable { isParamEditorOpen = true },
 			)
 			KpiStatCard(
-				title = s.kpiCnameUncloaked,
+				title = t.kpiCnameUncloaked,
 				value = fmt.format(totalCname),
-				subtitle = if (cfg.isCnameUncloaking) "Depth <= ${cfg.maxCnameDepth}" else s.kpiUncloakingOff,
+				subtitle = if (cfg.isCnameUncloaking) "${t.kpiCnameDepth} ≤ ${cfg.maxCnameDepth}" else t.kpiUncloakingOff,
 				valueColor = accent,
 				modifier = Modifier.weight(1f),
 			)
@@ -201,7 +203,7 @@ fun AnalyticsScreen(
 		Spacer(Modifier.height(16.dp))
 
 		SectionContainer(
-			title = s.chartTitle24h,
+			title = t.chartTitle24h,
 			trailing = {
 				FilterChip(
 					selected = chartAppFilter.isNotEmpty(),
@@ -233,15 +235,15 @@ fun AnalyticsScreen(
 		Spacer(Modifier.height(16.dp))
 
 		SectionContainer(
-			title = s.strippedParamsTitle,
+			title = t.strippedParamsTitle,
 			trailing = {
 				Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
 					TextButton(onClick = { isParamEditorOpen = true }) {
-						Text(s.rulesButton, fontSize = 12.sp)
+						Text(m.rulesButton, fontSize = 12.sp)
 					}
 					if (topParams.isNotEmpty()) {
 						TextButton(onClick = { vm.clearTrackerParamStats() }) {
-							Text(s.clearButton, fontSize = 12.sp, color = ShieldRed)
+							Text(m.clearButton, fontSize = 12.sp, color = ShieldRed)
 						}
 					}
 				}
@@ -249,7 +251,7 @@ fun AnalyticsScreen(
 		) {
 			if (topParams.isEmpty()) {
 				Text(
-					text = s.strippedParamsEmpty,
+					text = t.strippedParamsEmpty,
 					fontSize = 12.sp,
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
 				)
@@ -272,7 +274,7 @@ fun AnalyticsScreen(
 							)
 						}
 						Text(
-							text = "${p.lastHost} • ${formatRelativeTime(p.lastSeen)}",
+							text = "${p.lastHost} • ${formatRelativeTime(p.lastSeen, s = s)}",
 							fontSize = 11.sp,
 							color = MaterialTheme.colorScheme.onSurfaceVariant,
 							maxLines = 1,
@@ -292,16 +294,16 @@ fun AnalyticsScreen(
 
 		Spacer(Modifier.height(16.dp))
 
-		SectionContainer(title = s.topAppsTitle) {
+		SectionContainer(title = t.topAppsTitle) {
 			if (topApps.isEmpty()) {
 				Text(
-					text = s.topAppsEmpty,
+					text = t.topAppsEmpty,
 					fontSize = 12.sp,
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
 				)
 			} else {
 				Text(
-					text = s.topAppsTapHint,
+					text = t.topAppsTapHint,
 					fontSize = 11.sp,
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
 				)
@@ -322,7 +324,7 @@ fun AnalyticsScreen(
 						Column(modifier = Modifier.weight(1f)) {
 							Text(label, fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 							Text(
-								text = "${fmt.format(row.blockedHits)} ${s.blockedLabel} / ${fmt.format(row.totalHits)} ${s.totalLabel} • ${row.uniqueDomains} ${s.targetsLabel}",
+								text = "${fmt.format(row.blockedHits)} ${t.blockedLabel} / ${fmt.format(row.totalHits)} ${t.totalLabel} • ${row.uniqueDomains} ${t.targetsLabel}",
 								fontSize = 11.sp,
 								color = MaterialTheme.colorScheme.onSurfaceVariant,
 							)
@@ -338,7 +340,7 @@ fun AnalyticsScreen(
 						FilterChip(
 							selected = isFw,
 							onClick = { vm.toggleAppFirewallBoth(row.appPkg) },
-							label = { Text(if (isFw) s.firewallOn else s.firewallOff, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+							label = { Text(if (isFw) t.firewallOn else t.firewallOff, fontSize = 11.sp, maxLines = 1, softWrap = false) },
 						)
 					}
 					HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
@@ -375,7 +377,7 @@ fun AnalyticsScreen(
 			onSave = { enabled, rulesText ->
 				vm.prefs.update { it.copy(isRemoveTrackParams = enabled, trackedParamRules = rulesText) }
 				isParamEditorOpen = false
-				vm.postMessage("Tracking parameter rules updated")
+				vm.postMessage(s.sys.msgTrackRulesUpdated)
 			},
 		)
 	}
@@ -445,6 +447,8 @@ private fun HourlyStackedBarChart(
 	fmt: NumberFormat,
 ) {
 	val s = tr()
+	val t = s.tools
+	val m = s.main
 	val nowHour = remember(buckets) { System.currentTimeMillis() / 3_600_000L }
 	val startHour = nowHour - 23L
 	val byHour = remember(buckets) { buckets.associateBy { it.hourEpoch } }
@@ -474,14 +478,14 @@ private fun HourlyStackedBarChart(
 			Row(verticalAlignment = Alignment.CenterVertically) {
 				Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(blockedColor))
 				Spacer(Modifier.width(5.dp))
-				Text(s.chartFilteredLine, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				Text(t.chartFilteredLine, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 				Spacer(Modifier.width(12.dp))
 				Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(allowedColor))
 				Spacer(Modifier.width(5.dp))
-				Text(s.chartAllowedLine, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				Text(t.chartAllowedLine, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 			}
 			Text(
-				"${s.chartPeakPerHr}: ${fmt.format(peak)} ${s.chartPerHrSuffix}",
+				"${t.chartPeakPerHr}: ${fmt.format(peak)} ${t.chartPerHrSuffix}",
 				fontSize = 11.sp,
 				color = MaterialTheme.colorScheme.onSurfaceVariant,
 			)
@@ -508,14 +512,14 @@ private fun HourlyStackedBarChart(
 				)
 				Spacer(Modifier.width(10.dp))
 				Text(
-					text = "${s.chartTotalLine}: ${fmt.format(selTot)}",
+					text = "${t.chartTotalLine}: ${fmt.format(selTot)}",
 					fontSize = 11.5.sp,
 					fontWeight = FontWeight.SemiBold,
 					color = allowedColor,
 				)
 				Spacer(Modifier.width(10.dp))
 				Text(
-					text = "${s.chartFilteredLine}: ${fmt.format(sel.blockedCount)} (%.0f%%)".format(Locale.US, selPct),
+					text = "${t.chartFilteredLine}: ${fmt.format(sel.blockedCount)} (%.0f%%)".format(Locale.US, selPct),
 					fontSize = 11.5.sp,
 					fontWeight = FontWeight.SemiBold,
 					color = blockedColor,
@@ -525,7 +529,7 @@ private fun HourlyStackedBarChart(
 				)
 				Icon(
 					imageVector = Icons.Default.Close,
-					contentDescription = s.close,
+					contentDescription = m.close,
 					modifier = Modifier
 						.size(16.dp)
 						.clickable { selectedIdx = null },
@@ -534,7 +538,7 @@ private fun HourlyStackedBarChart(
 			}
 		} else {
 			Text(
-				text = s.chartTapHint,
+				text = t.chartTapHint,
 				fontSize = 10.5.sp,
 				color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
 			)
@@ -644,6 +648,8 @@ private fun AnalyticsAppFilterDialog(
 	onDismiss: () -> Unit,
 ) {
 	val s = tr()
+	val m = s.main
+	val t = s.tools
 	val labelRev by vm.labelRevision.collectAsState()
 	val accent = MaterialTheme.colorScheme.primary
 	var search by remember { mutableStateOf("") }
@@ -671,13 +677,13 @@ private fun AnalyticsAppFilterDialog(
 				.padding(vertical = 24.dp),
 		) {
 			Column(modifier = Modifier.padding(16.dp)) {
-				Text(s.chartTitle24h, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+				Text(t.chartTitle24h, fontWeight = FontWeight.Bold, fontSize = 16.sp)
 				Spacer(Modifier.height(8.dp))
 				OutlinedTextField(
 					value = search,
 					onValueChange = { search = it },
 					singleLine = true,
-					placeholder = { Text(s.searchPlaceholder) },
+					placeholder = { Text(m.searchPlaceholder) },
 					leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
 					modifier = Modifier.fillMaxWidth(),
 				)
@@ -693,7 +699,7 @@ private fun AnalyticsAppFilterDialog(
 								.padding(vertical = 10.dp, horizontal = 8.dp),
 						) {
 							Text(
-								text = s.allApps,
+								text = m.allApps,
 								fontWeight = if (selectedPkg.isEmpty()) FontWeight.Bold else FontWeight.Medium,
 								color = if (selectedPkg.isEmpty()) accent else MaterialTheme.colorScheme.onSurface,
 								modifier = Modifier.weight(1f),
@@ -738,7 +744,7 @@ private fun AnalyticsAppFilterDialog(
 				}
 				Spacer(Modifier.height(8.dp))
 				Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-					TextButton(onClick = onDismiss) { Text(s.close) }
+					TextButton(onClick = onDismiss) { Text(m.close) }
 				}
 			}
 		}
@@ -753,22 +759,25 @@ private fun TrackingParamRulesDialog(
 	onDismiss: () -> Unit,
 	onSave: (Boolean, String) -> Unit,
 ) {
+	val s = tr()
+	val t = s.tools
+	val m = s.main
 	var isEnabled by remember { mutableStateOf(isCleanerEnabled) }
 	var rulesText by remember { mutableStateOf(initialRules) }
 
 	AlertDialog(
 		onDismissRequest = onDismiss,
 		containerColor = MaterialTheme.colorScheme.surface,
-		title = { Text("URL Tracking Parameter Cleaner") },
+		title = { Text(t.trackCleanerTitle) },
 		text = {
 			Column {
 				Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-					Text("Strip tracking parameters", modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+					Text(t.trackStripToggle, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
 					Switch(checked = isEnabled, onCheckedChange = { isEnabled = it })
 				}
 				Spacer(Modifier.height(6.dp))
 				Text(
-					text = "Comma-separated exact names or wildcards (e.g. utm_*, fbclid, gclid, yclid). Plus $blocklistParamCount global \$removeparam rules active from blocklists.",
+					text = t.trackRulesDesc.format(blocklistParamCount),
 					fontSize = 11.5.sp,
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
 				)
@@ -776,7 +785,7 @@ private fun TrackingParamRulesDialog(
 				OutlinedTextField(
 					value = rulesText,
 					onValueChange = { rulesText = it },
-					label = { Text("Tracked parameter patterns") },
+					label = { Text(t.trackPatternsLabel) },
 					minLines = 4,
 					maxLines = 7,
 					modifier = Modifier.fillMaxWidth(),
@@ -785,11 +794,11 @@ private fun TrackingParamRulesDialog(
 		},
 		confirmButton = {
 			Button(onClick = { onSave(isEnabled, rulesText) }) {
-				Text("Save")
+				Text(m.save)
 			}
 		},
 		dismissButton = {
-			TextButton(onClick = onDismiss) { Text("Cancel") }
+			TextButton(onClick = onDismiss) { Text(m.cancel) }
 		},
 	)
 }
@@ -804,6 +813,8 @@ fun ProxiesSubView(
 	}
 
 	val s = tr()
+	val t = s.tools
+	val m = s.main
 	val cfg by vm.config.collectAsState()
 	val apps by vm.installedApps.collectAsState()
 	val installedSet by vm.installedPkgSet.collectAsState()
@@ -815,7 +826,7 @@ fun ProxiesSubView(
 
 	Column(modifier = Modifier.fillMaxSize()) {
 		ScreenHeader(
-			title = s.advProxies,
+			title = t.advProxies,
 			onBack = onBack,
 		) {
 			Button(
@@ -824,12 +835,12 @@ fun ProxiesSubView(
 			) {
 				Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
 				Spacer(Modifier.width(4.dp))
-				Text(s.proxiesAdd, fontSize = 12.5.sp, maxLines = 1, softWrap = false)
+				Text(t.proxiesAdd, fontSize = 12.5.sp, maxLines = 1, softWrap = false)
 			}
 		}
 
 		Text(
-			text = s.proxiesDesc,
+			text = t.proxiesDesc,
 			fontSize = 12.sp,
 			color = MaterialTheme.colorScheme.onSurfaceVariant,
 			modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
@@ -841,7 +852,7 @@ fun ProxiesSubView(
 				modifier = Modifier.fillMaxSize().padding(32.dp),
 			) {
 				Text(
-					text = s.proxiesEmpty,
+					text = t.proxiesEmpty,
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
 					fontSize = 14.sp,
 				)
@@ -854,7 +865,7 @@ fun ProxiesSubView(
 			) {
 				items(cfg.proxies, key = { it.id }) { p ->
 					val matchedInstalledCount = if (installedSet.isEmpty()) p.appPackages.size else p.appPackages.count { installedSet.contains(it) }
-					val scopeLabel = if (p.isAllApps) s.proxiesAllApps else "$matchedInstalledCount ${s.proxiesSelectedApps}"
+					val scopeLabel = if (p.isAllApps) t.proxiesAllApps else "$matchedInstalledCount ${t.proxiesSelectedApps}"
 					val isTestingThis = testingId == p.id
 
 					Column(
@@ -886,15 +897,15 @@ fun ProxiesSubView(
 								}
 								Text(
 									text = "${p.host}:${p.port}" +
-										(if (p.username.isNotEmpty()) " • Auth" else "") +
-										(if (p.isRemoteDns) " • Remote DNS" else "") +
-										(if (p.type.equals("SOCKS5", true) && p.isUdpRelay) " • UDP Relay" else "") +
-										(if (p.isBlockUdpFallback) " • No UDP Leak" else ""),
+										(if (p.username.isNotEmpty()) " • ${t.proxyTagAuth}" else "") +
+										(if (p.isRemoteDns) " • ${t.proxyTagRemoteDns}" else "") +
+										(if (p.type.equals("SOCKS5", true) && p.isUdpRelay) " • ${t.proxyTagUdpRelay}" else "") +
+										(if (p.isBlockUdpFallback) " • ${t.proxyTagNoUdpLeak}" else ""),
 									fontSize = 12.5.sp,
 									color = MaterialTheme.colorScheme.onSurfaceVariant,
 								)
 								Text(
-									text = "$scopeLabel • ${s.proxiesHosts}: ${p.hostFilter} • ${s.proxiesPorts}: ${p.portFilter}",
+									text = "$scopeLabel • ${t.proxiesHosts}: ${p.hostFilter} • ${t.proxiesPorts}: ${p.portFilter}",
 									fontSize = 11.5.sp,
 									color = MaterialTheme.colorScheme.onSurfaceVariant,
 								)
@@ -918,17 +929,17 @@ fun ProxiesSubView(
 									Icon(Icons.Default.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
 								}
 								Spacer(Modifier.width(6.dp))
-								Text(s.btnTest, fontSize = 12.sp, maxLines = 1, softWrap = false)
+								Text(m.btnTest, fontSize = 12.sp, maxLines = 1, softWrap = false)
 							}
 							OutlinedButton(onClick = { editingProfile = p }) {
 								Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
 								Spacer(Modifier.width(6.dp))
-								Text(s.btnEdit, fontSize = 12.sp, maxLines = 1, softWrap = false)
+								Text(m.btnEdit, fontSize = 12.sp, maxLines = 1, softWrap = false)
 							}
 							OutlinedButton(onClick = { vm.deleteProxyProfile(p.id) }) {
 								Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = ShieldRed, modifier = Modifier.size(16.dp))
 								Spacer(Modifier.width(4.dp))
-								Text(s.btnDelete, fontSize = 12.sp, color = ShieldRed, maxLines = 1, softWrap = false)
+								Text(m.btnDelete, fontSize = 12.sp, color = ShieldRed, maxLines = 1, softWrap = false)
 							}
 						}
 					}
@@ -975,6 +986,9 @@ private fun ProxyEditorDialog(
 	onDismiss: () -> Unit,
 	onSave: (ProxyProfile) -> Unit,
 ) {
+	val s = tr()
+	val t = s.tools
+	val m = s.main
 	var name by remember { mutableStateOf(initial?.name ?: "SOCKS5 Proxy") }
 	var type by remember { mutableStateOf(initial?.type ?: "SOCKS5") }
 	var host by remember { mutableStateOf(initial?.host ?: "") }
@@ -1026,7 +1040,7 @@ private fun ProxyEditorDialog(
 					.padding(horizontal = 18.dp, vertical = 16.dp),
 			) {
 				Text(
-					text = if (initial == null) "New Proxy Profile" else "Edit Proxy Profile",
+					text = if (initial == null) t.proxyNewTitle else t.proxyEditTitle,
 					fontSize = 19.sp,
 					fontWeight = FontWeight.Bold,
 				)
@@ -1056,8 +1070,8 @@ private fun ProxyEditorDialog(
 					OutlinedTextField(
 						value = name,
 						onValueChange = { name = it },
-						label = { Text("Profile Name", maxLines = 1) },
-						placeholder = { Text("e.g. Steam / WhatsApp SOCKS5", maxLines = 1) },
+						label = { Text(t.proxyProfileName, maxLines = 1) },
+						placeholder = { Text(t.proxyNameHint, maxLines = 1) },
 						singleLine = true,
 						modifier = Modifier.fillMaxWidth(),
 					)
@@ -1067,14 +1081,14 @@ private fun ProxyEditorDialog(
 						OutlinedTextField(
 							value = host,
 							onValueChange = { host = it },
-							label = { Text("Host / IP", maxLines = 1) },
+							label = { Text(t.proxyHostIp, maxLines = 1) },
 							singleLine = true,
 							modifier = Modifier.weight(1.9f),
 						)
 						OutlinedTextField(
 							value = portText,
 							onValueChange = { portText = it.filter { c -> c.isDigit() }.take(5) },
-							label = { Text("Port", maxLines = 1) },
+							label = { Text(t.proxyPort, maxLines = 1) },
 							singleLine = true,
 							modifier = Modifier.weight(1f),
 						)
@@ -1085,16 +1099,16 @@ private fun ProxyEditorDialog(
 						OutlinedTextField(
 							value = username,
 							onValueChange = { username = it },
-							label = { Text("Username", maxLines = 1) },
-							placeholder = { Text("Optional", maxLines = 1) },
+							label = { Text(t.proxyUsername, maxLines = 1) },
+							placeholder = { Text(m.optional, maxLines = 1) },
 							singleLine = true,
 							modifier = Modifier.weight(1f),
 						)
 						OutlinedTextField(
 							value = password,
 							onValueChange = { password = it },
-							label = { Text("Password", maxLines = 1) },
-							placeholder = { Text("Optional", maxLines = 1) },
+							label = { Text(t.proxyPassword, maxLines = 1) },
+							placeholder = { Text(m.optional, maxLines = 1) },
 							singleLine = true,
 							modifier = Modifier.weight(1f),
 						)
@@ -1103,8 +1117,8 @@ private fun ProxyEditorDialog(
 					Spacer(Modifier.height(10.dp))
 					Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
 						Column(modifier = Modifier.weight(1f)) {
-							Text("Remote DNS via Proxy", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-							Text("Tunnels DNS & resolves hostnames via proxy", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+							Text(t.proxyRemoteDnsTitle, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+							Text(t.proxyRemoteDnsSub, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 						}
 						Spacer(Modifier.width(10.dp))
 						Switch(checked = isRemoteDns, onCheckedChange = { isRemoteDns = it })
@@ -1114,8 +1128,8 @@ private fun ProxyEditorDialog(
 						Spacer(Modifier.height(8.dp))
 						Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
 							Column(modifier = Modifier.weight(1f)) {
-								Text("UDP Relay (SOCKS5 UDP)", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-								Text("Proxies calls, WebRTC, games & QUIC if server supports UDP", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+								Text(t.proxyUdpRelayTitle, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+								Text(t.proxyUdpRelaySub, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 							}
 							Spacer(Modifier.width(10.dp))
 							Switch(checked = isUdpRelay, onCheckedChange = { isUdpRelay = it })
@@ -1125,26 +1139,26 @@ private fun ProxyEditorDialog(
 					Spacer(Modifier.height(8.dp))
 					Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
 						Column(modifier = Modifier.weight(1f)) {
-							Text("Block Unproxied UDP", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-							Text("Prevents real IP leak when UDP relay is unavailable", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+							Text(t.proxyBlockUdpTitle, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+							Text(t.proxyBlockUdpSub, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 						}
 						Spacer(Modifier.width(10.dp))
 						Switch(checked = isBlockUdpFallback, onCheckedChange = { isBlockUdpFallback = it })
 					}
 
 					Spacer(Modifier.height(12.dp))
-					Text("App Routing Filter", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+					Text(t.proxyAppRouting, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
 					Spacer(Modifier.height(4.dp))
 					Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 						FilterChip(
 							selected = !isAllApps,
 							onClick = { isAllApps = false },
-							label = { Text("Selected Apps (${selectedPkgs.size})", maxLines = 1, softWrap = false) },
+							label = { Text("${t.proxySelectedAppsBtn} (${selectedPkgs.size})", maxLines = 1, softWrap = false) },
 						)
 						FilterChip(
 							selected = isAllApps,
 							onClick = { isAllApps = true },
-							label = { Text("All Apps", maxLines = 1, softWrap = false) },
+							label = { Text(m.allApps, maxLines = 1, softWrap = false) },
 						)
 					}
 
@@ -1154,7 +1168,7 @@ private fun ProxyEditorDialog(
 							onClick = { isPickingApps = true },
 							modifier = Modifier.fillMaxWidth(),
 						) {
-							Text("Choose Apps (${selectedPkgs.size} selected)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+							Text("${t.proxyChooseApps} (${selectedPkgs.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
 						}
 					}
 
@@ -1163,16 +1177,16 @@ private fun ProxyEditorDialog(
 						OutlinedTextField(
 							value = hostFilter,
 							onValueChange = { hostFilter = it },
-							label = { Text("Host Filter", maxLines = 1) },
-							placeholder = { Text("* or *.org", maxLines = 1) },
+							label = { Text(t.proxyHostFilter, maxLines = 1) },
+							placeholder = { Text("* , *.org", maxLines = 1) },
 							singleLine = true,
 							modifier = Modifier.weight(1.3f),
 						)
 						OutlinedTextField(
 							value = portFilter,
 							onValueChange = { portFilter = it },
-							label = { Text("Ports", maxLines = 1) },
-							placeholder = { Text("* or 443,5222", maxLines = 1) },
+							label = { Text(t.proxiesPorts, maxLines = 1) },
+							placeholder = { Text("* , 443,5222", maxLines = 1) },
 							singleLine = true,
 							modifier = Modifier.weight(1f),
 						)
@@ -1186,7 +1200,7 @@ private fun ProxyEditorDialog(
 					modifier = Modifier.fillMaxWidth(),
 				) {
 					TextButton(onClick = onDismiss) {
-						Text("Cancel")
+						Text(m.cancel)
 					}
 					Spacer(Modifier.width(8.dp))
 					Button(
@@ -1213,7 +1227,7 @@ private fun ProxyEditorDialog(
 							)
 						},
 					) {
-						Text("Save")
+						Text(m.save)
 					}
 				}
 			}
@@ -1230,6 +1244,9 @@ private fun AppMultiSelectDialog(
 	onDismiss: () -> Unit,
 	onConfirm: (Set<String>) -> Unit,
 ) {
+	val s = tr()
+	val t = s.tools
+	val m = s.main
 	var query by remember { mutableStateOf("") }
 	var includeSystem by remember { mutableStateOf(false) }
 	var currentSet by remember { mutableStateOf(selected) }
@@ -1246,20 +1263,20 @@ private fun AppMultiSelectDialog(
 	AlertDialog(
 		onDismissRequest = onDismiss,
 		containerColor = MaterialTheme.colorScheme.surface,
-		title = { Text("Select Apps for Proxy (${currentSet.size})") },
+		title = { Text("${t.proxySelectAppsTitle} (${currentSet.size})") },
 		text = {
 			Column {
 				OutlinedTextField(
 					value = query,
 					onValueChange = { query = it },
-					placeholder = { Text("Search e.g. WhatsApp, Chrome...") },
+					placeholder = { Text(t.appsSearchHint) },
 					leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
 					singleLine = true,
 					modifier = Modifier.fillMaxWidth(),
 				)
 				Row(verticalAlignment = Alignment.CenterVertically) {
 					Checkbox(checked = includeSystem, onCheckedChange = { includeSystem = it })
-					Text("Show system apps", fontSize = 12.sp)
+					Text(t.showSystemApps, fontSize = 12.sp)
 				}
 				LazyColumn(modifier = Modifier.height(320.dp)) {
 					items(shown, key = { it.packageName }) { app ->
@@ -1274,10 +1291,10 @@ private fun AppMultiSelectDialog(
 							modifier = Modifier
 								.fillMaxWidth()
 								.clickable {
-									val m = currentSet.toMutableSet()
-									if (!m.add(app.packageName))
-										m.remove(app.packageName)
-									currentSet = m
+									val mSet = currentSet.toMutableSet()
+									if (!mSet.add(app.packageName))
+										mSet.remove(app.packageName)
+									currentSet = mSet
 								}
 								.padding(vertical = 6.dp),
 						) {
@@ -1295,10 +1312,10 @@ private fun AppMultiSelectDialog(
 							Checkbox(
 								checked = isChecked,
 								onCheckedChange = {
-									val m = currentSet.toMutableSet()
-									if (!m.add(app.packageName))
-										m.remove(app.packageName)
-									currentSet = m
+									val mSet = currentSet.toMutableSet()
+									if (!mSet.add(app.packageName))
+										mSet.remove(app.packageName)
+									currentSet = mSet
 								},
 							)
 						}
@@ -1310,11 +1327,11 @@ private fun AppMultiSelectDialog(
 			Button(onClick = { onConfirm(currentSet) }) {
 				Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
 				Spacer(Modifier.width(4.dp))
-				Text("Done")
+				Text(m.done)
 			}
 		},
 		dismissButton = {
-			TextButton(onClick = onDismiss) { Text("Cancel") }
+			TextButton(onClick = onDismiss) { Text(m.cancel) }
 		},
 	)
 }
@@ -1325,6 +1342,10 @@ fun EngineConfigSubView(
 	vm: MainViewModel,
 	onBack: () -> Unit,
 ) {
+	val s = tr()
+	val sys = s.sys
+	val t = s.tools
+	val m = s.main
 	val cfg by vm.config.collectAsState()
 	val stats by vm.engineStats.collectAsState()
 	val vpn by vm.vpnState.collectAsState()
@@ -1389,13 +1410,13 @@ fun EngineConfigSubView(
 
 	Column(modifier = Modifier.fillMaxSize()) {
 		ScreenHeader(
-			title = "Live Engine Config",
+			title = t.advEngineConfig,
 			onBack = onBack,
 		) {
 			TextButton(onClick = { vm.resetEngineTuning() }) {
 				Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
 				Spacer(Modifier.width(4.dp))
-				Text("Defaults")
+				Text(m.btnDefaults)
 			}
 		}
 
@@ -1407,18 +1428,18 @@ fun EngineConfigSubView(
 				.padding(horizontal = 16.dp, vertical = 8.dp),
 		) {
 			Text(
-				text = "All parameters apply live on the fly. Active proxy port: ${vpn.proxyPort} • L3 router: ${if (vpn.isL3CaptureActive) "ACTIVE" else "STANDBY"}",
+				text = sys.engLiveNote.format(vpn.proxyPort, if (vpn.isL3CaptureActive) m.statusActive else m.statusStandby),
 				fontSize = 12.sp,
 				color = accent,
 			)
 
-			SectionContainer(title = "1. VPN Tunnel & L3 Packet Router") {
+			SectionContainer(title = sys.engSecTunnel) {
 				Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 					OutlinedTextField(
 						value = clientIpText,
 						onValueChange = { v -> clientIpText = v },
 						isError = clientIpText.isNotBlank() && !CertAuthority.isIpv4Literal(clientIpText.trim()),
-						label = { Text("TUN Client IPv4") },
+						label = { Text(sys.engClientIp) },
 						singleLine = true,
 						modifier = Modifier.weight(1f),
 					)
@@ -1426,7 +1447,7 @@ fun EngineConfigSubView(
 						value = dnsIpText,
 						onValueChange = { v -> dnsIpText = v },
 						isError = dnsIpText.isNotBlank() && (!CertAuthority.isIpv4Literal(dnsIpText.trim()) || dnsIpText.trim() == clientIpText.trim()),
-						label = { Text("Virtual DNS IPv4") },
+						label = { Text(sys.engDnsIp) },
 						singleLine = true,
 						modifier = Modifier.weight(1f),
 					)
@@ -1437,51 +1458,51 @@ fun EngineConfigSubView(
 					OutlinedTextField(
 						value = mtuText,
 						onValueChange = { v -> mtuText = v.filter { it.isDigit() }.take(4) },
-						label = { Text("TUN MTU (1280–9000)") },
+						label = { Text(sys.engMtu) },
 						singleLine = true,
 						modifier = Modifier.weight(1f),
 					)
 					OutlinedTextField(
 						value = workersText,
 						onValueChange = { v -> workersText = v.filter { it.isDigit() }.take(2) },
-						label = { Text("DNS Threads (2–32)") },
+						label = { Text(sys.engDnsThreads) },
 						singleLine = true,
 						modifier = Modifier.weight(1f),
 					)
 				}
 
 				Spacer(Modifier.height(10.dp))
-				Text("L3 Full-Packet Capture Mode (0.0.0.0/0)", fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+				Text(sys.engL3Mode, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
 				Spacer(Modifier.height(4.dp))
 				FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 					FilterChip(
 						selected = cfg.l3RoutingMode == L3_MODE_AUTO,
 						onClick = { vm.prefs.update { it.copy(l3RoutingMode = L3_MODE_AUTO) } },
-						label = { Text("Auto (Proxy / FW)", maxLines = 1, softWrap = false) },
+						label = { Text(sys.engL3Auto, maxLines = 1, softWrap = false) },
 					)
 					FilterChip(
 						selected = cfg.l3RoutingMode == L3_MODE_ALWAYS,
 						onClick = { vm.prefs.update { it.copy(l3RoutingMode = L3_MODE_ALWAYS) } },
-						label = { Text("Always On", maxLines = 1, softWrap = false) },
+						label = { Text(sys.engL3Always, maxLines = 1, softWrap = false) },
 					)
 					FilterChip(
 						selected = cfg.l3RoutingMode == L3_MODE_OFF,
 						onClick = { vm.prefs.update { it.copy(l3RoutingMode = L3_MODE_OFF) } },
-						label = { Text("DNS + HTTP Proxy Only", maxLines = 1, softWrap = false) },
+						label = { Text(sys.engL3Off, maxLines = 1, softWrap = false) },
 					)
 				}
 
 				Spacer(Modifier.height(8.dp))
 				SettingSwitchCard(
-					title = "Sinkhole IPv6 inside VPN (Prevent IPv6 Leak)",
-					subtitle = "Routes ::/0 into local sinkhole so apps cannot bypass IPv4 DNS/proxy/firewall over IPv6",
+					title = sys.engIpv6Title,
+					subtitle = sys.engIpv6Sub,
 					isChecked = cfg.isBlockIpv6,
 					onToggle = { v -> vm.prefs.update { it.copy(isBlockIpv6 = v) } },
 				)
 			}
 
-			SectionContainer(title = "2. DNS Engine & CNAME Uncloaking") {
-				Text("Blocked DNS Response Type", fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+			SectionContainer(title = sys.engSecDns) {
+				Text(sys.engBlockedDnsType, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
 				Spacer(Modifier.height(4.dp))
 				FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 					FilterChip(
@@ -1492,12 +1513,12 @@ fun EngineConfigSubView(
 					FilterChip(
 						selected = cfg.blockedDnsMode == BLOCKED_DNS_NXDOMAIN,
 						onClick = { vm.prefs.update { it.copy(blockedDnsMode = BLOCKED_DNS_NXDOMAIN) } },
-						label = { Text("NXDOMAIN (Rcode 3)", maxLines = 1, softWrap = false) },
+						label = { Text("NXDOMAIN", maxLines = 1, softWrap = false) },
 					)
 					FilterChip(
 						selected = cfg.blockedDnsMode == BLOCKED_DNS_NODATA,
 						onClick = { vm.prefs.update { it.copy(blockedDnsMode = BLOCKED_DNS_NODATA) } },
-						label = { Text("Empty NODATA", maxLines = 1, softWrap = false) },
+						label = { Text(sys.engDnsNoData, maxLines = 1, softWrap = false) },
 					)
 				}
 
@@ -1506,14 +1527,14 @@ fun EngineConfigSubView(
 					OutlinedTextField(
 						value = cacheSizeText,
 						onValueChange = { v -> cacheSizeText = v.filter { it.isDigit() }.take(5) },
-						label = { Text("DNS Cache Entries") },
+						label = { Text(sys.engDnsCacheEntries) },
 						singleLine = true,
 						modifier = Modifier.weight(1f),
 					)
 					OutlinedTextField(
 						value = cacheTtlText,
 						onValueChange = { v -> cacheTtlText = v.filter { it.isDigit() }.take(4) },
-						label = { Text("Cache TTL (sec)") },
+						label = { Text(sys.engDnsCacheTtl) },
 						singleLine = true,
 						modifier = Modifier.weight(1f),
 					)
@@ -1524,14 +1545,14 @@ fun EngineConfigSubView(
 					OutlinedTextField(
 						value = dnsTimeoutText,
 						onValueChange = { v -> dnsTimeoutText = v.filter { it.isDigit() }.take(5) },
-						label = { Text("DNS Timeout (ms)") },
+						label = { Text(sys.engDnsTimeout) },
 						singleLine = true,
 						modifier = Modifier.weight(1f),
 					)
 					OutlinedTextField(
 						value = cnameDepthText,
 						onValueChange = { v -> cnameDepthText = v.filter { it.isDigit() }.take(2) },
-						label = { Text("Max CNAME Depth") },
+						label = { Text(sys.engCnameDepth) },
 						singleLine = true,
 						modifier = Modifier.weight(1f),
 					)
@@ -1539,17 +1560,17 @@ fun EngineConfigSubView(
 
 				Spacer(Modifier.height(8.dp))
 				SettingSwitchCard(
-					title = "DNS CNAME Uncloaking",
-					subtitle = "Inspects upstream DNS CNAME chains and blocks disguised first-party tracker aliases",
+					title = sys.engCnameTitle,
+					subtitle = sys.engCnameSub,
 					isChecked = cfg.isCnameUncloaking,
 					onToggle = { v -> vm.prefs.update { it.copy(isCnameUncloaking = v) } },
 				)
 			}
 
-			SectionContainer(title = "3. URL Tracking Parameter Cleaner (\$removeparam)") {
+			SectionContainer(title = sys.engSecParams) {
 				SettingSwitchCard(
-					title = "Strip Tracking Query Parameters",
-					subtitle = "Removes utm_*, fbclid, gclid, yclid, igshid + ${stats.totalRemoveParamRules} list \$removeparam rules",
+					title = sys.engStripParamsTitle,
+					subtitle = sys.engStripParamsSub.format(stats.totalRemoveParamRules),
 					isChecked = cfg.isRemoveTrackParams,
 					onToggle = { v -> vm.prefs.update { it.copy(isRemoveTrackParams = v) } },
 				)
@@ -1557,17 +1578,17 @@ fun EngineConfigSubView(
 				OutlinedTextField(
 					value = cfg.trackedParamRules,
 					onValueChange = { txt -> vm.prefs.update { it.copy(trackedParamRules = txt) } },
-					label = { Text("Tracking Parameter Patterns (comma-separated, * supported)") },
+					label = { Text(t.trackPatternsLabel) },
 					minLines = 3,
 					maxLines = 6,
 					modifier = Modifier.fillMaxWidth(),
 				)
 			}
 
-			SectionContainer(title = "4. HTML Cosmetic CSS Injection (##)") {
+			SectionContainer(title = sys.engSecCosmetic) {
 				SettingSwitchCard(
-					title = "Inject Cosmetic Element-Hiding CSS",
-					subtitle = "Hides DOM ad placeholders in intercepted HTML (${stats.totalCosmeticRules} selectors parsed)",
+					title = sys.engCosmeticTitle,
+					subtitle = sys.engCosmeticSub.format(stats.totalCosmeticRules),
 					isChecked = cfg.isCosmeticFiltering,
 					onToggle = { v -> vm.prefs.update { it.copy(isCosmeticFiltering = v) } },
 				)
@@ -1575,7 +1596,7 @@ fun EngineConfigSubView(
 				OutlinedTextField(
 					value = maxCosmeticText,
 					onValueChange = { v -> maxCosmeticText = v.filter { it.isDigit() }.take(4) },
-					label = { Text("Max Generic CSS Selectors Injected (50–5000)") },
+					label = { Text(sys.engMaxCssLabel) },
 					singleLine = true,
 					modifier = Modifier.fillMaxWidth(),
 				)
@@ -1583,26 +1604,26 @@ fun EngineConfigSubView(
 				OutlinedTextField(
 					value = cfg.customCosmeticCss,
 					onValueChange = { css -> vm.prefs.update { it.copy(customCosmeticCss = css) } },
-					label = { Text("Custom Global CSS (e.g. .ad-box{display:none!important})") },
+					label = { Text(sys.engCustomCssLabel) },
 					minLines = 2,
 					maxLines = 5,
 					modifier = Modifier.fillMaxWidth(),
 				)
 			}
 
-			SectionContainer(title = "5. MITM TLS & Outbound Socket Timeouts") {
+			SectionContainer(title = sys.engSecTimeouts) {
 				Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 					OutlinedTextField(
 						value = connectTimeoutText,
 						onValueChange = { v -> connectTimeoutText = v.filter { it.isDigit() }.take(5) },
-						label = { Text("Connect Timeout (ms)") },
+						label = { Text(sys.engConnectTimeout) },
 						singleLine = true,
 						modifier = Modifier.weight(1f),
 					)
 					OutlinedTextField(
 						value = readTimeoutText,
 						onValueChange = { v -> readTimeoutText = v.filter { it.isDigit() }.take(5) },
-						label = { Text("Read Timeout (ms)") },
+						label = { Text(sys.engReadTimeout) },
 						singleLine = true,
 						modifier = Modifier.weight(1f),
 					)
@@ -1611,25 +1632,25 @@ fun EngineConfigSubView(
 				OutlinedTextField(
 					value = certDaysText,
 					onValueChange = { v -> certDaysText = v.filter { it.isDigit() }.take(3) },
-					label = { Text("MITM Leaf Certificate Validity (days, 1–397)") },
+					label = { Text(sys.engCertDays) },
 					singleLine = true,
 					modifier = Modifier.fillMaxWidth(),
 				)
 			}
 
-			SectionContainer(title = "6. Traffic Database Batching & Retention") {
+			SectionContainer(title = sys.engSecDb) {
 				Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 					OutlinedTextField(
 						value = flushMsText,
 						onValueChange = { v -> flushMsText = v.filter { it.isDigit() }.take(4) },
-						label = { Text("DB Flush Delay (ms)") },
+						label = { Text(sys.engFlushDelay) },
 						singleLine = true,
 						modifier = Modifier.weight(1f),
 					)
 					OutlinedTextField(
 						value = batchSizeText,
 						onValueChange = { v -> batchSizeText = v.filter { it.isDigit() }.take(4) },
-						label = { Text("Max Batch Rows") },
+						label = { Text(sys.engMaxBatch) },
 						singleLine = true,
 						modifier = Modifier.weight(1f),
 					)
@@ -1638,7 +1659,7 @@ fun EngineConfigSubView(
 				OutlinedTextField(
 					value = maxRawText,
 					onValueChange = { v -> maxRawText = v.filter { it.isDigit() }.take(6) },
-					label = { Text("Max Live Raw Rows Retained (1000–500000)") },
+					label = { Text(sys.engMaxRaw) },
 					singleLine = true,
 					modifier = Modifier.fillMaxWidth(),
 				)

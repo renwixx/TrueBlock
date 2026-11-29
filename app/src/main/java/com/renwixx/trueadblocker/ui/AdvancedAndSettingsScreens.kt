@@ -141,6 +141,7 @@ fun ScreenHeader(
 	onBack: (() -> Unit)? = null,
 	actions: @Composable RowScope.() -> Unit = {},
 ) {
+	val m = tr().main
 	Row(
 		verticalAlignment = Alignment.CenterVertically,
 		modifier = Modifier
@@ -150,7 +151,7 @@ fun ScreenHeader(
 	) {
 		if (onBack != null) {
 			IconButton(onClick = onBack) {
-				Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+				Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = m.cdBack)
 			}
 		}
 		Text(
@@ -225,8 +226,10 @@ private fun AdvancedHubView(
 	val accent = MaterialTheme.colorScheme.primary
 
 	val s = tr()
+	val t = s.tools
+	val m = s.main
 	val activeLists = lists.count { it.isEnabled }
-	val autoText = if (cfg.isAutoUpdateLists) "${s.advAutoSyncEvery} ${cfg.autoUpdateIntervalHours}h" else s.advAutoSyncOff
+	val autoText = if (cfg.isAutoUpdateLists) "${t.advAutoSyncEvery} ${cfg.autoUpdateIntervalHours}${m.hrShort}" else t.advAutoSyncOff
 
 	val bypassedCnt = remember(cfg.bypassedApps, installedSet) {
 		if (installedSet.isEmpty()) cfg.bypassedApps.size else cfg.bypassedApps.count { installedSet.contains(it) }
@@ -241,7 +244,7 @@ private fun AdvancedHubView(
 	val enabledProxies = cfg.proxies.count { it.isEnabled }
 
 	Column(modifier = Modifier.fillMaxSize()) {
-		ScreenHeader(title = s.advancedTitle)
+		ScreenHeader(title = t.advancedTitle)
 		Column(
 			modifier = Modifier
 				.fillMaxSize()
@@ -252,54 +255,54 @@ private fun AdvancedHubView(
 		HubCardRow(
 			icon = Icons.Default.Edit,
 			accent = accent,
-			title = s.advCustomRules,
-			subtitle = "${rulesSummary.first} ${s.blockedLabel} • ${rulesSummary.second} ${s.kpiAllowed} — Exact / Wildcard / Regex",
+			title = t.advCustomRules,
+			subtitle = "${rulesSummary.first} ${t.blockedLabel} • ${rulesSummary.second} ${t.kpiAllowed} — ${t.ruleModeExact} / ${t.ruleModeWildcard} / ${t.ruleModeRegex}",
 			onClick = { onSelect(AdvancedSubScreen.CUSTOM_RULES) },
 		)
 		HubCardRow(
 			icon = Icons.Default.Shield,
 			accent = accent,
-			title = s.advBlocklists,
+			title = t.advBlocklists,
 			subtitle = "$activeLists/${lists.size} • $autoText",
 			onClick = { onSelect(AdvancedSubScreen.BLOCKLISTS) },
 		)
 		HubCardRow(
 			icon = Icons.Default.Lock,
 			accent = accent,
-			title = s.advHttpsFiltering,
+			title = t.advHttpsFiltering,
 			subtitle = when {
-				cfg.isHttpsFiltering && ca.isInstalledInSystem -> "${s.advHttpsActiveShort} ($httpsCnt ${s.appsCountUnit})"
-				cfg.isHttpsFiltering && ca.isReady -> s.advHttpsInstallShort
-				else -> s.advHttpsConfigShort
+				cfg.isHttpsFiltering && ca.isInstalledInSystem -> "${t.advHttpsActiveShort} ($httpsCnt ${m.appsCountUnit})"
+				cfg.isHttpsFiltering && ca.isReady -> t.advHttpsInstallShort
+				else -> t.advHttpsConfigShort
 			},
 			onClick = { onSelect(AdvancedSubScreen.HTTPS_SETUP) },
 		)
 		HubCardRow(
 			icon = Icons.Default.SwapHoriz,
 			accent = accent,
-			title = s.advProxies,
+			title = t.advProxies,
 			subtitle = "$enabledProxies/${cfg.proxies.size} — SOCKS5 / HTTP CONNECT",
 			onClick = { onSelect(AdvancedSubScreen.PROXIES) },
 		)
 		HubCardRow(
 			icon = Icons.Default.Apps,
 			accent = accent,
-			title = s.advAppsPolicy,
-			subtitle = "$bypassedCnt ${s.advBypassed} • $httpsCnt HTTPS • $fwCnt ${s.firewallOn}",
+			title = t.advAppsPolicy,
+			subtitle = "$bypassedCnt ${t.advBypassed} • $httpsCnt HTTPS • $fwCnt ${t.firewallOff}",
 			onClick = { onSelect(AdvancedSubScreen.APPS) },
 		)
 		HubCardRow(
 			icon = Icons.Default.Wifi,
 			accent = accent,
-			title = s.advNetworksDns,
-			subtitle = s.advNetworksSub,
+			title = t.advNetworksDns,
+			subtitle = t.advNetworksSub,
 			onClick = { onSelect(AdvancedSubScreen.NETWORKS) },
 		)
 		HubCardRow(
 			icon = Icons.Default.Tune,
 			accent = accent,
-			title = s.advEngineConfig,
-			subtitle = "MTU, VPN IPs, L3, CNAME, \$removeparam, Cosmetic CSS",
+			title = t.advEngineConfig,
+			subtitle = "MTU, VPN IP, L3, CNAME, \$removeparam, CSS",
 			onClick = { onSelect(AdvancedSubScreen.ENGINE_CONFIG) },
 		)
 			Spacer(Modifier.height(12.dp))
@@ -352,6 +355,9 @@ private fun BlocklistsSubView(
 	onBack: () -> Unit,
 	onImportLocalTxt: () -> Unit,
 ) {
+	val s = tr()
+	val t = s.tools
+	val m = s.main
 	val allLists by vm.blocklists.collectAsState()
 	val stats by vm.engineStats.collectAsState()
 	val cfg by vm.config.collectAsState()
@@ -390,14 +396,14 @@ private fun BlocklistsSubView(
 
 	Column(modifier = Modifier.fillMaxSize()) {
 		ScreenHeader(
-			title = "Blocklists",
+			title = t.advBlocklists,
 			onBack = onBack,
 		) {
 			IconButton(onClick = { isAddDialogOpen = true }) {
-				Icon(Icons.Default.Link, contentDescription = "Add Direct URL")
+				Icon(Icons.Default.Link, contentDescription = t.blAddUrlTitle)
 			}
 			IconButton(onClick = onImportLocalTxt) {
-				Icon(Icons.Default.FileUpload, contentDescription = "Import local file")
+				Icon(Icons.Default.FileUpload, contentDescription = s.sys.importBackup)
 			}
 			IconButton(
 				onClick = {
@@ -408,9 +414,9 @@ private fun BlocklistsSubView(
 				},
 			) {
 				if (stats.isSyncing) {
-					Icon(Icons.Default.Stop, contentDescription = "Stop sync", tint = ShieldRed)
+					Icon(Icons.Default.Stop, contentDescription = m.btnStop, tint = ShieldRed)
 				} else {
-					Icon(Icons.Default.Refresh, contentDescription = "Sync all")
+					Icon(Icons.Default.Refresh, contentDescription = t.blSyncNow)
 				}
 			}
 		}
@@ -423,10 +429,10 @@ private fun BlocklistsSubView(
 				TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[tabIdx]), color = accent)
 			},
 		) {
-			Tab(selected = tabIdx == 0, onClick = { tabIdx = 0 }, text = { Text("ACTIVE", fontSize = 12.sp, maxLines = 1) })
-			Tab(selected = tabIdx == 1, onClick = { tabIdx = 1 }, text = { Text("CATALOG (${allLists.size})", fontSize = 12.sp, maxLines = 1) })
-			Tab(selected = tabIdx == 2, onClick = { tabIdx = 2 }, text = { Text("GITHUB", fontSize = 12.sp, maxLines = 1) })
-			Tab(selected = tabIdx == 3, onClick = { tabIdx = 3 }, text = { Text("AUTO-SYNC", fontSize = 12.sp, maxLines = 1) })
+			Tab(selected = tabIdx == 0, onClick = { tabIdx = 0 }, text = { Text(t.blTabActive, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+			Tab(selected = tabIdx == 1, onClick = { tabIdx = 1 }, text = { Text("${t.blTabCatalog} (${allLists.size})", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+			Tab(selected = tabIdx == 2, onClick = { tabIdx = 2 }, text = { Text("GITHUB", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+			Tab(selected = tabIdx == 3, onClick = { tabIdx = 3 }, text = { Text(t.blTabAutoSync, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) })
 		}
 
 		when (tabIdx) {
@@ -439,7 +445,7 @@ private fun BlocklistsSubView(
 					OutlinedTextField(
 						value = catalogSearch,
 						onValueChange = { catalogSearch = it },
-						placeholder = { Text("Filter lists...", fontSize = 13.sp) },
+						placeholder = { Text(t.blSearchHint, fontSize = 13.sp) },
 						singleLine = true,
 						leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
 						modifier = Modifier.weight(1f),
@@ -478,7 +484,7 @@ private fun BlocklistsSubView(
 						OutlinedTextField(
 							value = ghQuery,
 							onValueChange = { ghQuery = it },
-							placeholder = { Text("Search GitHub blocklists (e.g. ads, privacy, telemetry)...", fontSize = 12.5.sp) },
+							placeholder = { Text(t.blGhSearchHint, fontSize = 12.5.sp) },
 							singleLine = true,
 							modifier = Modifier.weight(1f),
 						)
@@ -486,7 +492,7 @@ private fun BlocklistsSubView(
 							enabled = !isGhLoading,
 							onClick = { vm.searchGitHubLists(ghQuery) },
 						) {
-							Text("Search", maxLines = 1)
+							Text(m.btnSearch, maxLines = 1)
 						}
 					}
 
@@ -522,7 +528,7 @@ private fun BlocklistsSubView(
 											)
 										}
 										Text(
-											text = "★ ${repo.stars} stars • branch: ${repo.defaultBranch} • tap to browse filter files",
+											text = "★ ${repo.stars} • ${repo.defaultBranch} • ${t.blTapBrowse}",
 											fontSize = 11.sp,
 											color = MaterialTheme.colorScheme.onSurfaceVariant,
 										)
@@ -544,21 +550,27 @@ private fun BlocklistsSubView(
 						.padding(16.dp),
 				) {
 					SettingSwitchCard(
-						title = "Automatic Blocklist Updates",
-						subtitle = "Periodically fetch & recompile enabled remote dictionaries in the background",
+						title = t.blAutoTitle,
+						subtitle = t.blAutoSub,
 						isChecked = cfg.isAutoUpdateLists,
 						onToggle = { v -> vm.prefs.update { it.copy(isAutoUpdateLists = v) } },
 					)
 
 					Spacer(Modifier.height(14.dp))
-					Text("Update Check Interval", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = accent)
+					Text(t.blIntervalTitle, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = accent)
 					Spacer(Modifier.height(8.dp))
 
 					FlowRow(
 						horizontalArrangement = Arrangement.spacedBy(8.dp),
 						verticalArrangement = Arrangement.spacedBy(6.dp),
 					) {
-						for ((hrs, label) in listOf(6 to "Every 6h", 12 to "Every 12h", 24 to "Daily (24h)", 48 to "Every 48h", 168 to "Weekly")) {
+						for ((hrs, label) in listOf(
+							6 to t.blIntervalEvery.format(6),
+							12 to t.blIntervalEvery.format(12),
+							24 to "${t.blIntervalDaily} (24${m.hrShort})",
+							48 to t.blIntervalEvery.format(48),
+							168 to t.blIntervalWeekly,
+						)) {
 							FilterChip(
 								selected = cfg.autoUpdateIntervalHours == hrs,
 								onClick = {
@@ -584,7 +596,7 @@ private fun BlocklistsSubView(
 								if (parsed != null && parsed in 1..720)
 									vm.prefs.update { it.copy(autoUpdateIntervalHours = parsed) }
 							},
-							label = { Text("Custom timer (hours, 1–720)") },
+							label = { Text(t.blCustomHoursLabel) },
 							singleLine = true,
 							modifier = Modifier.weight(1f),
 						)
@@ -602,7 +614,7 @@ private fun BlocklistsSubView(
 								modifier = Modifier.size(18.dp),
 							)
 							Spacer(Modifier.width(6.dp))
-							Text(if (stats.isSyncing) "Stop" else "Sync Now")
+							Text(if (stats.isSyncing) m.btnStop else t.blSyncNow)
 						}
 					}
 
@@ -610,10 +622,10 @@ private fun BlocklistsSubView(
 					val lastStr = if (cfg.lastAutoSyncMs > 0L) {
 						SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(cfg.lastAutoSyncMs))
 					} else {
-						"Pending initial sync"
+						t.blPendingSync
 					}
 					Text(
-						text = "Last sync check: $lastStr  •  Current timer: every ${cfg.autoUpdateIntervalHours} hour(s)",
+						text = "${t.blLastSync}: $lastStr • ${t.advAutoSyncEvery} ${cfg.autoUpdateIntervalHours}${m.hrShort}",
 						fontSize = 12.sp,
 						color = MaterialTheme.colorScheme.onSurfaceVariant,
 					)
@@ -646,7 +658,7 @@ private fun BlocklistsSubView(
 						CircularProgressIndicator()
 					}
 				} else if (repoFiles.isEmpty()) {
-					Text("No plain .txt / hosts filter files found in root tree.", fontSize = 13.sp)
+					Text(t.blNoFiles, fontSize = 13.sp)
 				} else {
 					LazyColumn(modifier = Modifier.height(320.dp)) {
 						items(repoFiles, key = { it.path }) { f ->
@@ -664,9 +676,9 @@ private fun BlocklistsSubView(
 							) {
 								Column(modifier = Modifier.weight(1f)) {
 									Text(f.path, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-									Text("${f.sizeBytes / 1024} KB • tap to download & enable", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+									Text("${f.sizeBytes / 1024} KB • ${t.blTapDownload}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 								}
-								Icon(Icons.Default.Add, contentDescription = "Add", tint = accent)
+								Icon(Icons.Default.Add, contentDescription = t.proxiesAdd, tint = accent)
 							}
 							HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
 						}
@@ -678,7 +690,7 @@ private fun BlocklistsSubView(
 					selectedRepo = null
 					vm.clearInspectedRepoFiles()
 				}) {
-					Text("Close")
+					Text(m.close)
 				}
 			},
 		)
@@ -693,6 +705,9 @@ private fun BlocklistRow(
 	onRefresh: () -> Unit,
 	onDelete: (() -> Unit)?,
 ) {
+	val s = tr()
+	val m = s.main
+	val t = s.tools
 	val accent = MaterialTheme.colorScheme.primary
 	Row(
 		verticalAlignment = Alignment.CenterVertically,
@@ -725,7 +740,7 @@ private fun BlocklistRow(
 				Text(item.title, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
 				Spacer(Modifier.width(6.dp))
 				Text(
-					text = item.category,
+					text = TranslationManager.localizeBlocklistCategory(item.category, s),
 					fontSize = 10.sp,
 					color = accent,
 					maxLines = 1,
@@ -743,13 +758,13 @@ private fun BlocklistRow(
 				overflow = TextOverflow.Ellipsis,
 			)
 			val meta = when {
-				item.lastError.isNotEmpty() -> "Error: ${item.lastError}"
+				item.lastError.isNotEmpty() -> "${m.errorPrefix}: ${item.lastError}"
 				item.lastUpdated > 0L -> {
 					val domCnt = NumberFormat.getIntegerInstance(Locale.US).format(item.ruleCount)
 					val rtCnt = NumberFormat.getIntegerInstance(Locale.US).format(item.routeRuleCount)
-					"$domCnt domains • $rtCnt routes • ${formatRelativeTime(item.lastUpdated)}"
+					"$domCnt ${m.homeDomains} • $rtCnt ${m.homeRoutes} • ${formatRelativeTime(item.lastUpdated, s = s)}"
 				}
-				else -> "Tap or switch on to download & activate"
+				else -> t.blTapEnable
 			}
 			Text(
 				text = meta,
@@ -759,12 +774,12 @@ private fun BlocklistRow(
 		}
 		if (item.isEnabled && !isSyncingThis && item.url.startsWith("https://", ignoreCase = true)) {
 			IconButton(onClick = onRefresh) {
-				Icon(Icons.Default.Refresh, contentDescription = "Update list", tint = accent)
+				Icon(Icons.Default.Refresh, contentDescription = t.blSyncNow, tint = accent)
 			}
 		}
 		if (onDelete != null) {
 			IconButton(onClick = onDelete) {
-				Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = ShieldRed)
+				Icon(Icons.Default.DeleteOutline, contentDescription = m.btnDelete, tint = ShieldRed)
 			}
 		}
 		Switch(checked = item.isEnabled, onCheckedChange = { onToggle() })
@@ -776,6 +791,9 @@ private fun AddBlocklistUrlDialog(
 	onDismiss: () -> Unit,
 	onAdd: (String, String) -> Unit,
 ) {
+	val s = tr()
+	val t = s.tools
+	val m = s.main
 	var title by remember { mutableStateOf("") }
 	var url by remember { mutableStateOf("https://") }
 	val trimmedUrl = url.trim()
@@ -785,13 +803,13 @@ private fun AddBlocklistUrlDialog(
 	AlertDialog(
 		onDismissRequest = onDismiss,
 		containerColor = MaterialTheme.colorScheme.surface,
-		title = { Text("Add Custom List by Direct URL") },
+		title = { Text(t.blAddUrlTitle) },
 		text = {
 			Column {
 				OutlinedTextField(
 					value = title,
 					onValueChange = { title = it },
-					label = { Text("Custom Name (optional)") },
+					label = { Text(t.blCustomNameLabel) },
 					singleLine = true,
 					modifier = Modifier.fillMaxWidth(),
 				)
@@ -801,11 +819,11 @@ private fun AddBlocklistUrlDialog(
 					onValueChange = { url = it },
 					isError = isHttpCleartext,
 					supportingText = if (isHttpCleartext) {
-						{ Text("Only HTTPS URLs are permitted for remote filter lists", color = ShieldRed, fontSize = 11.sp) }
+						{ Text(t.blHttpsOnlyErr, color = ShieldRed, fontSize = 11.sp) }
 					} else {
 						null
 					},
-					label = { Text("Direct HTTPS URL (raw GitHub / hosts / Adblock .txt)") },
+					label = { Text(t.blDirectUrlLabel) },
 					singleLine = true,
 					modifier = Modifier.fillMaxWidth(),
 				)
@@ -816,11 +834,11 @@ private fun AddBlocklistUrlDialog(
 				enabled = isValidHttps,
 				onClick = { onAdd(title, trimmedUrl) },
 			) {
-				Text("Download & Enable")
+				Text(t.blDownloadEnable)
 			}
 		},
 		dismissButton = {
-			TextButton(onClick = onDismiss) { Text("Cancel") }
+			TextButton(onClick = onDismiss) { Text(m.cancel) }
 		},
 	)
 }
@@ -830,6 +848,9 @@ private fun CustomRulesSubView(
 	vm: MainViewModel,
 	onBack: () -> Unit,
 ) {
+	val s = tr()
+	val t = s.tools
+	val m = s.main
 	val rf by vm.ruleFilter.collectAsState()
 	val pagedRules = vm.pagedCustomRules.collectAsLazyPagingItems()
 	val accent = MaterialTheme.colorScheme.primary
@@ -846,7 +867,7 @@ private fun CustomRulesSubView(
 				containerColor = accent,
 				contentColor = MaterialTheme.colorScheme.onPrimary,
 			) {
-				Icon(Icons.Default.Add, contentDescription = "Add custom rule")
+				Icon(Icons.Default.Add, contentDescription = t.ruleNewTitle)
 			}
 		},
 	) { innerPad ->
@@ -856,24 +877,24 @@ private fun CustomRulesSubView(
 				.padding(innerPad),
 		) {
 			ScreenHeader(
-				title = "Custom Rules",
+				title = t.advCustomRules,
 				onBack = onBack,
 			) {
 				IconButton(onClick = { isCreatingNew = true }) {
-					Icon(Icons.Default.Add, contentDescription = "New Rule")
+					Icon(Icons.Default.Add, contentDescription = t.ruleNewTitle)
 				}
 			}
 
 			OutlinedTextField(
 				value = rf.query,
 				onValueChange = { q -> vm.updateRuleFilter { it.copy(query = q) } },
-				placeholder = { Text("Search custom rules or notes...") },
+				placeholder = { Text(t.rulesSearchHint) },
 				singleLine = true,
 				leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
 				trailingIcon = {
 					if (rf.query.isNotEmpty()) {
 						IconButton(onClick = { vm.updateRuleFilter { it.copy(query = "") } }) {
-							Icon(Icons.Default.Close, contentDescription = "Clear")
+							Icon(Icons.Default.Close, contentDescription = m.clearButton)
 						}
 					}
 				},
@@ -891,22 +912,22 @@ private fun CustomRulesSubView(
 				Tab(
 					selected = rf.tabIndex == 0,
 					onClick = { vm.updateRuleFilter { it.copy(tabIndex = 0) } },
-					text = { Text("ALL", fontSize = 12.sp) },
+					text = { Text(t.rulesTabAll, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
 				)
 				Tab(
 					selected = rf.tabIndex == 1,
 					onClick = { vm.updateRuleFilter { it.copy(tabIndex = 1) } },
-					text = { Text("BLOCKED", fontSize = 12.sp) },
+					text = { Text(t.rulesTabBlocked, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
 				)
 				Tab(
 					selected = rf.tabIndex == 2,
 					onClick = { vm.updateRuleFilter { it.copy(tabIndex = 2) } },
-					text = { Text("ALLOWED", fontSize = 12.sp) },
+					text = { Text(t.rulesTabAllowed, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
 				)
 				Tab(
 					selected = rf.tabIndex == 3,
 					onClick = { vm.updateRuleFilter { it.copy(tabIndex = 3) } },
-					text = { Text("ROUTES", fontSize = 12.sp) },
+					text = { Text(t.rulesTabRoutes, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
 				)
 			}
 
@@ -916,7 +937,7 @@ private fun CustomRulesSubView(
 					modifier = Modifier.fillMaxSize().padding(32.dp),
 				) {
 					Text(
-						text = "No custom rules found. Tap + to create Exact, Wildcard, Regex, or URL Route rules.",
+						text = t.rulesEmpty,
 						color = MaterialTheme.colorScheme.onSurfaceVariant,
 						fontSize = 14.sp,
 					)
@@ -977,10 +998,13 @@ private fun CustomRuleRow(
 	onToggle: () -> Unit,
 	onDelete: () -> Unit,
 ) {
+	val s = tr()
+	val t = s.tools
+	val m = s.main
 	val modeLabel = when (rule.matchMode) {
-		MODE_WILDCARD -> "WILDCARD"
-		MODE_REGEX -> "REGEX"
-		else -> "EXACT"
+		MODE_WILDCARD -> t.ruleModeWildcard.uppercase()
+		MODE_REGEX -> t.ruleModeRegex.uppercase()
+		else -> t.ruleModeExact.uppercase()
 	}
 
 	Row(
@@ -1006,10 +1030,10 @@ private fun CustomRuleRow(
 				overflow = TextOverflow.Ellipsis,
 			)
 			val sub = buildString {
-				append(if (rule.isAllow) "ALLOW • " else "BLOCK • ")
+				append(if (rule.isAllow) "${t.ruleAllowException.uppercase()} • " else "${t.ruleBlock.uppercase()} • ")
 				append(modeLabel)
 				if (rule.isRoute)
-					append(" • ROUTE")
+					append(" • ").append(t.ruleRouteTag)
 				if (rule.note.isNotBlank())
 					append(" • ").append(rule.note)
 			}
@@ -1022,11 +1046,11 @@ private fun CustomRuleRow(
 			)
 		}
 		IconButton(onClick = onEdit) {
-			Icon(Icons.Default.Edit, contentDescription = "Edit", modifier = Modifier.size(19.dp))
+			Icon(Icons.Default.Edit, contentDescription = m.btnEdit, modifier = Modifier.size(19.dp))
 		}
 		Switch(checked = rule.isEnabled, onCheckedChange = { onToggle() })
 		IconButton(onClick = onDelete) {
-			Icon(Icons.Default.DeleteOutline, contentDescription = "Remove", tint = ShieldRed, modifier = Modifier.size(20.dp))
+			Icon(Icons.Default.DeleteOutline, contentDescription = m.btnDelete, tint = ShieldRed, modifier = Modifier.size(20.dp))
 		}
 	}
 }
@@ -1038,6 +1062,8 @@ private fun HttpsSetupSubView(
 	onSaveCaFile: () -> Unit,
 	onOpenSystemSecuritySettings: () -> Unit,
 ) {
+	val s = tr()
+	val t = s.tools
 	val cfg by vm.config.collectAsState()
 	val ca by vm.caStatus.collectAsState()
 	val accent = MaterialTheme.colorScheme.primary
@@ -1056,7 +1082,7 @@ private fun HttpsSetupSubView(
 	}
 
 	Column(modifier = Modifier.fillMaxSize()) {
-		ScreenHeader(title = "HTTPS & Route Filtering", onBack = onBack)
+		ScreenHeader(title = t.httpsTitle, onBack = onBack)
 		Column(
 			modifier = Modifier
 				.fillMaxSize()
@@ -1064,8 +1090,8 @@ private fun HttpsSetupSubView(
 				.padding(horizontal = 16.dp, vertical = 8.dp),
 		) {
 			SettingSwitchCard(
-				title = "Enable HTTPS & URL Route Filtering",
-				subtitle = "Decrypts HTTPS for selected browser apps to block routes (e.g. xxx.com/ad) with uBlock noop stubs & WebSocket termination",
+				title = t.httpsEnableTitle,
+				subtitle = t.httpsEnableSub,
 				isChecked = cfg.isHttpsFiltering,
 				onToggle = { enabled ->
 					if (enabled && !ca.isReady)
@@ -1077,8 +1103,8 @@ private fun HttpsSetupSubView(
 			Spacer(Modifier.height(10.dp))
 
 			SettingSwitchCard(
-				title = "Strip DNS HTTPS/SVCB Hints (Block QUIC Bypass)",
-				subtitle = "Returns NODATA for DNS type 64/65 so browsers route HTTPS over HTTP/1.1 proxy instead of UDP QUIC",
+				title = t.httpsStripQuicTitle,
+				subtitle = t.httpsStripQuicSub,
 				isChecked = cfg.isStripHttpsDnsRecord,
 				onToggle = { enabled ->
 					vm.prefs.update { it.copy(isStripHttpsDnsRecord = enabled) }
@@ -1095,29 +1121,25 @@ private fun HttpsSetupSubView(
 					.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
 					.padding(16.dp),
 			) {
-				Text("Local Root CA Certificate", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+				Text(t.httpsCaTitle, fontWeight = FontWeight.Bold, fontSize = 16.sp)
 				Spacer(Modifier.height(6.dp))
 				if (ca.isReady) {
 					Text(
-						text = if (ca.isInstalledInSystem) {
-							"Android User CA Store: INSTALLED & TRUSTED BY CHROME"
-						} else {
-							"Android User CA Store: NOT INSTALLED (or regenerated — reinstall .crt)"
-						},
+						text = if (ca.isInstalledInSystem) t.httpsCaInstalled else t.httpsCaNotInstalled,
 						color = if (ca.isInstalledInSystem) ShieldGreen else ShieldRed,
 						fontSize = 12.5.sp,
 						fontWeight = FontWeight.Bold,
 					)
 					val exp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ca.validUntilMillis))
-					Text("Valid until: $exp", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+					Text("${t.httpsValidUntil}: $exp", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 					Text("SHA-256: ${ca.sha256Fingerprint}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 				} else {
-					Text("Status: Not generated yet", color = ShieldRed, fontSize = 13.sp)
+					Text(t.httpsCaNotGenerated, color = ShieldRed, fontSize = 13.sp)
 				}
 
 				Spacer(Modifier.height(12.dp))
 				Text(
-					text = "Manual install steps (Android 11–17 forbids one-click app CA install):\n1. Tap '1. Generate / Reset CA' (only once), then '2. Save .crt File'.\n2. Tap '3. Open Security Settings' -> More security & privacy -> Encryption & credentials -> Install a certificate -> CA certificate (NOT VPN/user cert!).\n3. Tap 'Install anyway' and select TrueBlock-Root-CA.crt.\n4. In Chrome Settings -> Privacy & security -> turn OFF 'Use secure DNS' if Chrome bypasses local DNS.",
+					text = t.httpsInstallGuide,
 					fontSize = 12.sp,
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
 				)
@@ -1125,11 +1147,11 @@ private fun HttpsSetupSubView(
 				Spacer(Modifier.height(14.dp))
 				Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 					OutlinedButton(onClick = { vm.generateCa() }) {
-						Text(if (ca.isReady) "1. Regenerate CA" else "1. Generate CA")
+						Text(if (ca.isReady) t.httpsRegenCa else t.httpsGenCa, maxLines = 1, overflow = TextOverflow.Ellipsis)
 					}
 					if (ca.isReady) {
 						Button(onClick = onSaveCaFile) {
-							Text("2. Save .crt File")
+							Text(t.httpsSaveCrt, maxLines = 1, overflow = TextOverflow.Ellipsis)
 						}
 					}
 				}
@@ -1137,10 +1159,10 @@ private fun HttpsSetupSubView(
 					Spacer(Modifier.height(8.dp))
 					Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 						Button(onClick = onOpenSystemSecuritySettings) {
-							Text("3. Open Security Settings")
+							Text(t.httpsOpenSec, maxLines = 1, overflow = TextOverflow.Ellipsis)
 						}
 						OutlinedButton(onClick = { vm.ca.refreshInstallState() }) {
-							Text("Re-check Store")
+							Text(t.httpsRecheck, maxLines = 1, overflow = TextOverflow.Ellipsis)
 						}
 					}
 				}
@@ -1156,9 +1178,9 @@ private fun HttpsSetupSubView(
 					.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
 					.padding(16.dp),
 			) {
-				Text("SSL-Pinned Auto-Bypass Cache", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+				Text(t.httpsPinnedTitle, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
 				Text(
-					text = "${pinnedHosts.size} hosts bypassed automatically after TLS handshake rejection",
+					text = t.httpsPinnedSub.format(pinnedHosts.size),
 					fontSize = 12.sp,
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
 				)
@@ -1174,7 +1196,7 @@ private fun HttpsSetupSubView(
 						AdBlockVpnService.instance?.clearPinnedHosts()
 						pinnedHosts = emptySet()
 					}) {
-						Text("Clear Pinned Cache")
+						Text(t.httpsClearPinned)
 					}
 				}
 			}
@@ -1192,6 +1214,9 @@ private fun AppsSubView(
 		vm.loadInstalledAppsIfNeeded()
 	}
 
+	val s = tr()
+	val t = s.tools
+	val m = s.main
 	val apps by vm.installedApps.collectAsState()
 	val installedSet by vm.installedPkgSet.collectAsState()
 	val isLoading by vm.isAppsLoading.collectAsState()
@@ -1203,12 +1228,12 @@ private fun AppsSubView(
 	var filterMode by remember { mutableIntStateOf(0) }
 
 	val proxiedAppSet = remember(cfg.proxies) {
-		val s = HashSet<String>()
+		val pSet = HashSet<String>()
 		for (p in cfg.proxies) {
 			if (p.isEnabled && !p.isAllApps)
-				s.addAll(p.appPackages)
+				pSet.addAll(p.appPackages)
 		}
-		s
+		pSet
 	}
 
 	val bypassedCnt = remember(cfg.bypassedApps, installedSet) {
@@ -1254,18 +1279,18 @@ private fun AppsSubView(
 
 	Column(modifier = Modifier.fillMaxSize()) {
 		ScreenHeader(
-			title = "Apps & Firewall",
+			title = t.advAppsPolicy,
 			onBack = onBack,
 		) {
 			TextButton(onClick = onOpenProxies) {
-				Text("Proxies", fontSize = 12.5.sp)
+				Text(t.proxiesShort, fontSize = 12.5.sp)
 			}
 		}
 
 		OutlinedTextField(
 			value = query,
 			onValueChange = { query = it },
-			placeholder = { Text("Search installed or system apps...") },
+			placeholder = { Text(t.appsSearchHint) },
 			leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
 			singleLine = true,
 			modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -1280,12 +1305,12 @@ private fun AppsSubView(
 			FilterChip(
 				selected = filterMode == 0,
 				onClick = { filterMode = 0 },
-				label = { Text("All (${apps.size})", maxLines = 1, softWrap = false) },
+				label = { Text("${m.filterAll} (${apps.size})", maxLines = 1, softWrap = false) },
 			)
 			FilterChip(
 				selected = filterMode == 1,
 				onClick = { filterMode = 1 },
-				label = { Text("Bypass ($bypassedCnt)", maxLines = 1, softWrap = false) },
+				label = { Text("${t.appsBypass} ($bypassedCnt)", maxLines = 1, softWrap = false) },
 			)
 			FilterChip(
 				selected = filterMode == 2,
@@ -1295,12 +1320,12 @@ private fun AppsSubView(
 			FilterChip(
 				selected = filterMode == 3,
 				onClick = { filterMode = 3 },
-				label = { Text("Firewall ($fwCnt)", maxLines = 1, softWrap = false) },
+				label = { Text("${t.firewallOff} ($fwCnt)", maxLines = 1, softWrap = false) },
 			)
 			FilterChip(
 				selected = filterMode == 4,
 				onClick = { filterMode = 4 },
-				label = { Text("Proxy ($proxyCnt)", maxLines = 1, softWrap = false) },
+				label = { Text("${t.appsProxy} ($proxyCnt)", maxLines = 1, softWrap = false) },
 			)
 		}
 
@@ -1312,8 +1337,8 @@ private fun AppsSubView(
 				TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[tabIdx]), color = accent)
 			},
 		) {
-			Tab(selected = tabIdx == 0, onClick = { tabIdx = 0 }, text = { Text("INSTALLED") })
-			Tab(selected = tabIdx == 1, onClick = { tabIdx = 1 }, text = { Text("SYSTEM") })
+			Tab(selected = tabIdx == 0, onClick = { tabIdx = 0 }, text = { Text(t.appsTabInstalled, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+			Tab(selected = tabIdx == 1, onClick = { tabIdx = 1 }, text = { Text(t.appsTabSystem, maxLines = 1, overflow = TextOverflow.Ellipsis) })
 		}
 
 		if (isLoading) {
@@ -1368,7 +1393,7 @@ private fun AppsSubView(
 							modifier = Modifier.horizontalScroll(rememberScrollState()),
 						) {
 							AppPolicyPill(
-								label = "Bypass",
+								label = t.appsBypass,
 								isActive = isBypassed,
 								activeColor = accent,
 								onClick = { vm.toggleAppBypass(appItem.packageName) },
@@ -1380,19 +1405,19 @@ private fun AppsSubView(
 								onClick = { vm.toggleAppHttpsInspect(appItem.packageName) },
 							)
 							AppPolicyPill(
-								label = "FW Wi-Fi",
+								label = t.appsFwWifi,
 								isActive = isFwWifi,
 								activeColor = ShieldRed,
 								onClick = { vm.toggleAppFirewallWifi(appItem.packageName) },
 							)
 							AppPolicyPill(
-								label = "FW Mobile",
+								label = t.appsFwMobile,
 								isActive = isFwMob,
 								activeColor = ShieldRed,
 								onClick = { vm.toggleAppFirewallMobile(appItem.packageName) },
 							)
 							AppPolicyPill(
-								label = "Proxy",
+								label = t.appsProxy,
 								isActive = isProxied,
 								activeColor = accent,
 								onClick = {
@@ -1444,18 +1469,21 @@ private fun NetworksSubView(
 	vm: MainViewModel,
 	onBack: () -> Unit,
 ) {
+	val s = tr()
+	val sys = s.sys
+	val t = s.tools
 	val cfg by vm.config.collectAsState()
 	val accent = MaterialTheme.colorScheme.primary
 
 	Column(modifier = Modifier.fillMaxSize()) {
-		ScreenHeader(title = "Networks & DNS", onBack = onBack)
+		ScreenHeader(title = t.advNetworksDns, onBack = onBack)
 		Column(
 			modifier = Modifier
 				.fillMaxSize()
 				.verticalScroll(rememberScrollState())
 				.padding(horizontal = 16.dp, vertical = 8.dp),
 		) {
-			Text("Upstream DNS Provider", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = accent)
+			Text(sys.netUpstreamTitle, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = accent)
 			Spacer(Modifier.height(8.dp))
 
 			for (preset in DNS_PRESETS) {
@@ -1500,7 +1528,7 @@ private fun NetworksSubView(
 			) {
 				Icon(Icons.Default.Dns, contentDescription = null, tint = accent)
 				Spacer(Modifier.width(12.dp))
-				Text("Custom Upstream DNS / DoH", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+				Text(sys.netCustomDns, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
 			}
 
 			AnimatedVisibility(visible = cfg.dnsPresetKey == "custom") {
@@ -1509,7 +1537,7 @@ private fun NetworksSubView(
 					OutlinedTextField(
 						value = cfg.customDnsIp,
 						onValueChange = { ip -> vm.prefs.update { it.copy(customDnsIp = ip) } },
-						label = { Text("Primary DNS IPv4 (e.g. 9.9.9.9)") },
+						label = { Text(sys.netPrimaryDns) },
 						singleLine = true,
 						modifier = Modifier.fillMaxWidth(),
 					)
@@ -1517,7 +1545,7 @@ private fun NetworksSubView(
 					OutlinedTextField(
 						value = cfg.customSecondaryDnsIp,
 						onValueChange = { ip -> vm.prefs.update { it.copy(customSecondaryDnsIp = ip) } },
-						label = { Text("Secondary DNS IPv4 (optional — leave blank for none)") },
+						label = { Text(sys.netSecondaryDns) },
 						singleLine = true,
 						modifier = Modifier.fillMaxWidth(),
 					)
@@ -1525,7 +1553,7 @@ private fun NetworksSubView(
 					OutlinedTextField(
 						value = cfg.customDohUrl,
 						onValueChange = { u -> vm.prefs.update { it.copy(customDohUrl = u) } },
-						label = { Text("Custom DoH Endpoint (https://.../dns-query)") },
+						label = { Text(sys.netCustomDoh) },
 						singleLine = true,
 						modifier = Modifier.fillMaxWidth(),
 					)
@@ -1534,8 +1562,8 @@ private fun NetworksSubView(
 
 			Spacer(Modifier.height(10.dp))
 			SettingSwitchCard(
-				title = "Use Encrypted DNS-over-HTTPS (DoH)",
-				subtitle = "Encrypts upstream DNS resolution via HTTPS (RFC 8484)",
+				title = sys.netDohTitle,
+				subtitle = sys.netDohSub,
 				isChecked = cfg.isUseDoh,
 				onToggle = { v -> vm.prefs.update { it.copy(isUseDoh = v) } },
 			)
@@ -1547,8 +1575,8 @@ private fun NetworksSubView(
 				Column {
 					Spacer(Modifier.height(6.dp))
 					SettingSwitchCard(
-						title = "Strict DoH Mode (Never Fall Back to Plain DNS)",
-						subtitle = "Blocks unencrypted port 53 fallback if DoH is unreachable. Keep off if captive portals fail to load.",
+						title = sys.netStrictDohTitle,
+						subtitle = sys.netStrictDohSub,
 						isChecked = cfg.isStrictDoh,
 						onToggle = { v -> vm.prefs.update { it.copy(isStrictDoh = v) } },
 					)
@@ -1556,18 +1584,18 @@ private fun NetworksSubView(
 			}
 
 			Spacer(Modifier.height(18.dp))
-			Text("Wi-Fi Networks", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = accent)
+			Text(sys.netWifiSection, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = accent)
 			Spacer(Modifier.height(6.dp))
 			SettingSwitchCard(
-				title = "Active Protection on Wi-Fi",
-				subtitle = "Automatically keep blocking enabled when connected to Wi-Fi",
+				title = sys.netWifiProtTitle,
+				subtitle = sys.netWifiProtSub,
 				isChecked = cfg.isWifiProtection,
 				onToggle = { v -> vm.prefs.update { it.copy(isWifiProtection = v) } },
 			)
 			Spacer(Modifier.height(6.dp))
 			SettingSwitchCard(
-				title = "Custom DNS Override on Wi-Fi",
-				subtitle = "Use dedicated DNS / DoH servers specifically on Wi-Fi (e.g. home router / Pi-hole)",
+				title = sys.netWifiOverrideTitle,
+				subtitle = sys.netWifiOverrideSub,
 				isChecked = cfg.isWifiCustomOverride,
 				onToggle = { v -> vm.prefs.update { it.copy(isWifiCustomOverride = v) } },
 			)
@@ -1576,7 +1604,7 @@ private fun NetworksSubView(
 				OutlinedTextField(
 					value = cfg.wifiDnsIp,
 					onValueChange = { ip -> vm.prefs.update { it.copy(wifiDnsIp = ip) } },
-					label = { Text("Wi-Fi Primary DNS IPv4") },
+					label = { Text(sys.netPrimaryDns) },
 					singleLine = true,
 					modifier = Modifier.fillMaxWidth(),
 				)
@@ -1584,14 +1612,14 @@ private fun NetworksSubView(
 				OutlinedTextField(
 					value = cfg.wifiSecondaryDnsIp,
 					onValueChange = { ip -> vm.prefs.update { it.copy(wifiSecondaryDnsIp = ip) } },
-					label = { Text("Wi-Fi Secondary DNS IPv4 (optional)") },
+					label = { Text(sys.netSecondaryDns) },
 					singleLine = true,
 					modifier = Modifier.fillMaxWidth(),
 				)
 				Spacer(Modifier.height(6.dp))
 				SettingSwitchCard(
-					title = "Use DoH on Wi-Fi",
-					subtitle = "Encrypt DNS over HTTPS while connected to Wi-Fi",
+					title = sys.netWifiDohTitle,
+					subtitle = sys.netWifiDohSub,
 					isChecked = cfg.isWifiUseDoh,
 					onToggle = { v -> vm.prefs.update { it.copy(isWifiUseDoh = v) } },
 				)
@@ -1600,7 +1628,7 @@ private fun NetworksSubView(
 					OutlinedTextField(
 						value = cfg.wifiDohUrl,
 						onValueChange = { u -> vm.prefs.update { it.copy(wifiDohUrl = u) } },
-						label = { Text("Wi-Fi DoH URL (optional — blank uses main DoH)") },
+						label = { Text(sys.netDohOptional) },
 						singleLine = true,
 						modifier = Modifier.fillMaxWidth(),
 					)
@@ -1608,18 +1636,18 @@ private fun NetworksSubView(
 			}
 
 			Spacer(Modifier.height(18.dp))
-			Text("Mobile Networks", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = accent)
+			Text(sys.netMobileSection, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = accent)
 			Spacer(Modifier.height(6.dp))
 			SettingSwitchCard(
-				title = "Active Protection on Mobile Data",
-				subtitle = "Automatically filter traffic on 4G / 5G cellular networks",
+				title = sys.netMobileProtTitle,
+				subtitle = sys.netMobileProtSub,
 				isChecked = cfg.isMobileProtection,
 				onToggle = { v -> vm.prefs.update { it.copy(isMobileProtection = v) } },
 			)
 			Spacer(Modifier.height(6.dp))
 			SettingSwitchCard(
-				title = "Custom DNS Override on Mobile Data",
-				subtitle = "Use dedicated DNS / DoH servers on cellular networks",
+				title = sys.netMobileOverrideTitle,
+				subtitle = sys.netMobileOverrideSub,
 				isChecked = cfg.isMobileCustomOverride,
 				onToggle = { v -> vm.prefs.update { it.copy(isMobileCustomOverride = v) } },
 			)
@@ -1628,7 +1656,7 @@ private fun NetworksSubView(
 				OutlinedTextField(
 					value = cfg.mobileDnsIp,
 					onValueChange = { ip -> vm.prefs.update { it.copy(mobileDnsIp = ip) } },
-					label = { Text("Mobile Primary DNS IPv4") },
+					label = { Text(sys.netPrimaryDns) },
 					singleLine = true,
 					modifier = Modifier.fillMaxWidth(),
 				)
@@ -1636,14 +1664,14 @@ private fun NetworksSubView(
 				OutlinedTextField(
 					value = cfg.mobileSecondaryDnsIp,
 					onValueChange = { ip -> vm.prefs.update { it.copy(mobileSecondaryDnsIp = ip) } },
-					label = { Text("Mobile Secondary DNS IPv4 (optional)") },
+					label = { Text(sys.netSecondaryDns) },
 					singleLine = true,
 					modifier = Modifier.fillMaxWidth(),
 				)
 				Spacer(Modifier.height(6.dp))
 				SettingSwitchCard(
-					title = "Use DoH on Mobile Data",
-					subtitle = "Encrypt DNS over HTTPS on cellular networks",
+					title = sys.netMobileDohTitle,
+					subtitle = sys.netMobileDohSub,
 					isChecked = cfg.isMobileUseDoh,
 					onToggle = { v -> vm.prefs.update { it.copy(isMobileUseDoh = v) } },
 				)
@@ -1652,7 +1680,7 @@ private fun NetworksSubView(
 					OutlinedTextField(
 						value = cfg.mobileDohUrl,
 						onValueChange = { u -> vm.prefs.update { it.copy(mobileDohUrl = u) } },
-						label = { Text("Mobile DoH URL (optional — blank uses main DoH)") },
+						label = { Text(sys.netDohOptional) },
 						singleLine = true,
 						modifier = Modifier.fillMaxWidth(),
 					)
@@ -1672,6 +1700,9 @@ fun SettingsScreen(
 	onOpenEngineConfig: () -> Unit = {},
 ) {
 	val s = tr()
+	val sys = s.sys
+	val t = s.tools
+	val m = s.main
 	val cfg by vm.config.collectAsState()
 	val stats by vm.engineStats.collectAsState()
 	val updateState by vm.updateState.collectAsState()
@@ -1681,14 +1712,14 @@ fun SettingsScreen(
 	var isLanguagePickerOpen by remember { mutableStateOf(false) }
 
 	Column(modifier = Modifier.fillMaxSize()) {
-		ScreenHeader(title = s.settingsTitle)
+		ScreenHeader(title = sys.settingsTitle)
 		Column(
 			modifier = Modifier
 				.fillMaxSize()
 				.verticalScroll(rememberScrollState())
 				.padding(horizontal = 16.dp, vertical = 4.dp),
 		) {
-			Text(s.secAppearance, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
+			Text(sys.secAppearance, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
 			Spacer(Modifier.height(8.dp))
 
 		Row(
@@ -1704,7 +1735,7 @@ fun SettingsScreen(
 			Icon(Icons.Default.Language, contentDescription = null, tint = accent)
 			Spacer(Modifier.width(14.dp))
 			Column(modifier = Modifier.weight(1f)) {
-				Text(s.languageTitle, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+				Text(sys.languageTitle, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
 				Text(
 					TranslationManager.displayNameFor(cfg.languageCode, s),
 					fontSize = 12.sp,
@@ -1728,7 +1759,7 @@ fun SettingsScreen(
 			Icon(Icons.Default.Palette, contentDescription = null, tint = accent)
 			Spacer(Modifier.width(14.dp))
 			Column(modifier = Modifier.weight(1f)) {
-				Text(s.accentColor, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+				Text(sys.accentColor, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
 				Text("#%06X".format(cfg.accentArgb and 0xFFFFFF), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 			}
 			Box(
@@ -1749,9 +1780,9 @@ fun SettingsScreen(
 				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
 				.padding(14.dp),
 		) {
-			Text(s.themeMode, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+			Text(sys.themeMode, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
 			Text(
-				text = s.themeModeDesc,
+				text = sys.themeModeDesc,
 				fontSize = 12.sp,
 				color = MaterialTheme.colorScheme.onSurfaceVariant,
 			)
@@ -1760,42 +1791,42 @@ fun SettingsScreen(
 				FilterChip(
 					selected = cfg.themeMode == THEME_OLED,
 					onClick = { vm.prefs.update { it.copy(themeMode = THEME_OLED) } },
-					label = { Text(s.themeOled, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+					label = { Text(sys.themeOled, fontSize = 12.sp, maxLines = 1, softWrap = false) },
 				)
 				FilterChip(
 					selected = cfg.themeMode == THEME_DARK,
 					onClick = { vm.prefs.update { it.copy(themeMode = THEME_DARK) } },
-					label = { Text(s.themeDark, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+					label = { Text(sys.themeDark, fontSize = 12.sp, maxLines = 1, softWrap = false) },
 				)
 				FilterChip(
 					selected = cfg.themeMode == THEME_LIGHT,
 					onClick = { vm.prefs.update { it.copy(themeMode = THEME_LIGHT) } },
-					label = { Text(s.themeLight, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+					label = { Text(sys.themeLight, fontSize = 12.sp, maxLines = 1, softWrap = false) },
 				)
 			}
 		}
 
 		Spacer(Modifier.height(18.dp))
-		Text(s.secAutomation, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
+		Text(sys.secAutomation, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
 		Spacer(Modifier.height(8.dp))
 
 		SettingSwitchCard(
-			title = s.startOnBoot,
-			subtitle = "BOOT_COMPLETED",
+			title = sys.startOnBoot,
+			subtitle = sys.startOnBootSub,
 			isChecked = cfg.isStartOnBoot,
 			onToggle = { v -> vm.prefs.update { it.copy(isStartOnBoot = v) } },
 		)
 		Spacer(Modifier.height(8.dp))
 		SettingSwitchCard(
-			title = "${s.autoUpdateLists} (${cfg.autoUpdateIntervalHours}h)",
-			subtitle = "Advanced -> Blocklists -> Auto-Sync",
+			title = "${sys.autoUpdateLists} (${cfg.autoUpdateIntervalHours}${m.hrShort})",
+			subtitle = "${m.navAdvanced} → ${t.advBlocklists} → ${t.blTabAutoSync}",
 			isChecked = cfg.isAutoUpdateLists,
 			onToggle = { v -> vm.prefs.update { it.copy(isAutoUpdateLists = v) } },
 		)
 		Spacer(Modifier.height(8.dp))
 		SettingSwitchCard(
-			title = s.recordRawStream,
-			subtitle = "LIVE RAW",
+			title = sys.recordRawStream,
+			subtitle = sys.recordRawStreamSub,
 			isChecked = cfg.isRawLoggingEnabled,
 			onToggle = { v -> vm.prefs.update { it.copy(isRawLoggingEnabled = v) } },
 		)
@@ -1809,9 +1840,9 @@ fun SettingsScreen(
 				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
 				.padding(14.dp),
 		) {
-			Text(s.dbRetentionLimit, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+			Text(sys.dbRetentionLimit, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
 			Text(
-				text = "Compact (domain/route, count, firstSeen, lastSeen) rows kept locally",
+				text = sys.dbRetentionDesc,
 				fontSize = 12.sp,
 				color = MaterialTheme.colorScheme.onSurfaceVariant,
 			)
@@ -1831,13 +1862,13 @@ fun SettingsScreen(
 		HubCardRow(
 			icon = Icons.Default.Tune,
 			accent = accent,
-			title = s.openEngineConfig,
-			subtitle = "VPN IPs, MTU, L3, CNAME, \$removeparam, Cosmetic CSS",
+			title = sys.openEngineConfig,
+			subtitle = "VPN IP, MTU, L3, CNAME, \$removeparam, CSS",
 			onClick = onOpenEngineConfig,
 		)
 
 		Spacer(Modifier.height(14.dp))
-		Text(s.secBackup, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
+		Text(sys.secBackup, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
 		Spacer(Modifier.height(8.dp))
 
 		Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1847,7 +1878,7 @@ fun SettingsScreen(
 			) {
 				Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
 				Spacer(Modifier.width(6.dp))
-				Text(s.exportBackup, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				Text(sys.exportBackup, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			}
 			OutlinedButton(
 				onClick = onImportBackup,
@@ -1855,12 +1886,12 @@ fun SettingsScreen(
 			) {
 				Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
 				Spacer(Modifier.width(6.dp))
-				Text(s.importBackup, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				Text(sys.importBackup, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			}
 		}
 
 		Spacer(Modifier.height(18.dp))
-		Text(s.secAbout, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
+		Text(sys.secAbout, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
 		Spacer(Modifier.height(8.dp))
 
 		Column(
@@ -1871,16 +1902,16 @@ fun SettingsScreen(
 				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
 				.padding(14.dp),
 		) {
-			Text("TrueBlock v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+			Text("TrueBlock v${BuildConfig.VERSION_NAME} (${sys.aboutBuild} ${BuildConfig.VERSION_CODE})", fontWeight = FontWeight.Bold, fontSize = 15.sp)
 			Spacer(Modifier.height(4.dp))
 			Text(
-				text = "100% local two-tier VPN DNS + CNAME uncloaking + HTTPS/WebSocket route blocker + Cosmetic CSS + \$removeparam cleaner + Per-App SOCKS5/HTTP proxy & firewall.",
+				text = sys.aboutDesc,
 				fontSize = 12.sp,
 				color = MaterialTheme.colorScheme.onSurfaceVariant,
 			)
 			Spacer(Modifier.height(6.dp))
 			Text(
-				text = "${s.aboutLoadedRam}: ${stats.totalDomainRules} ${s.homeDomains} • ${stats.totalRouteRules} ${s.homeRoutes} • ${stats.totalCosmeticRules} CSS • ${stats.totalRemoveParamRules} param",
+				text = "${sys.aboutLoadedRam}: ${stats.totalDomainRules} ${m.homeDomains} • ${stats.totalRouteRules} ${m.homeRoutes} • ${stats.totalCosmeticRules} CSS • ${stats.totalRemoveParamRules} ${sys.aboutParamsUnit}",
 				fontSize = 12.sp,
 				color = accent,
 			)
@@ -1890,12 +1921,12 @@ fun SettingsScreen(
 					Row(verticalAlignment = Alignment.CenterVertically) {
 						CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
 						Spacer(Modifier.width(8.dp))
-						Text("Checking GitHub releases...", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+						Text(sys.updateChecking, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 					}
 				}
 				is UpdateUiState.Downloading -> {
 					Text(
-						text = "Downloading ${u.info.versionName}... ${(u.progress * 100).toInt()}%",
+						text = "${sys.updateDownloading} ${u.info.versionName}... ${(u.progress * 100).toInt()}%",
 						fontSize = 12.sp,
 						fontWeight = FontWeight.Medium,
 						color = accent,
@@ -1910,7 +1941,7 @@ fun SettingsScreen(
 				}
 				is UpdateUiState.Available -> {
 					Text(
-						text = "New build available: ${u.info.versionName} (${u.info.commit})",
+						text = "${m.homeUpdateAvailable}: ${u.info.versionName} (${u.info.commit})",
 						fontSize = 12.sp,
 						fontWeight = FontWeight.SemiBold,
 						color = ShieldGreen,
@@ -1922,14 +1953,14 @@ fun SettingsScreen(
 					Button(onClick = { vm.downloadAndInstallUpdate() }) {
 						Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
 						Spacer(Modifier.width(6.dp))
-						Text("Download & Install Update")
+						Text(sys.updateDownloadInstall)
 					}
 				}
 				is UpdateUiState.ReadyToInstall -> {
 					Button(onClick = { vm.downloadAndInstallUpdate() }) {
 						Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
 						Spacer(Modifier.width(6.dp))
-						Text("Install ${u.info.versionName}")
+						Text("${m.homeInstall} ${u.info.versionName}")
 					}
 				}
 				else -> {
@@ -1937,10 +1968,10 @@ fun SettingsScreen(
 						OutlinedButton(onClick = { vm.checkForUpdates(isSilent = false) }) {
 							Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
 							Spacer(Modifier.width(6.dp))
-							Text(s.checkUpdates)
+							Text(sys.checkUpdates)
 						}
 						if (u is UpdateUiState.UpToDate) {
-							Text(s.upToDate, fontSize = 12.sp, color = ShieldGreen)
+							Text(sys.upToDate, fontSize = 12.sp, color = ShieldGreen)
 						} else if (u is UpdateUiState.Error) {
 							Text(u.message, fontSize = 11.5.sp, color = ShieldRed, maxLines = 1, overflow = TextOverflow.Ellipsis)
 						}
@@ -1968,7 +1999,7 @@ fun SettingsScreen(
 		LanguagePickerDialog(
 			selectedCode = cfg.languageCode,
 			onSelect = { code ->
-				vm.prefs.update { it.copy(languageCode = code) }
+				vm.setLanguage(code)
 				isLanguagePickerOpen = false
 			},
 			onDismiss = { isLanguagePickerOpen = false },
@@ -2011,13 +2042,13 @@ private fun LanguagePickerDialog(
 				.padding(vertical = 24.dp),
 		) {
 			Column(modifier = Modifier.padding(16.dp)) {
-				Text(s.languageTitle, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+				Text(s.sys.languageTitle, fontWeight = FontWeight.Bold, fontSize = 17.sp)
 				Spacer(Modifier.height(8.dp))
 				OutlinedTextField(
 					value = query,
 					onValueChange = { query = it },
 					singleLine = true,
-					placeholder = { Text(s.searchPlaceholder) },
+					placeholder = { Text(s.main.searchPlaceholder) },
 					leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
 					modifier = Modifier.fillMaxWidth(),
 				)
@@ -2058,7 +2089,7 @@ private fun LanguagePickerDialog(
 				}
 				Spacer(Modifier.height(8.dp))
 				Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-					TextButton(onClick = onDismiss) { Text(s.close) }
+					TextButton(onClick = onDismiss) { Text(s.main.close) }
 				}
 			}
 		}
@@ -2100,6 +2131,10 @@ fun BackupSectionsDialog(
 	onDismiss: () -> Unit,
 	onConfirm: (BackupSections) -> Unit,
 ) {
+	val s = tr()
+	val sys = s.sys
+	val t = s.tools
+	val m = s.main
 	val isHasGeneral = inspection?.hasGeneralConfig ?: true
 	val isHasDns = inspection?.hasDnsAndNetworks ?: true
 	val isHasApps = inspection?.hasAppsAndProxies ?: true
@@ -2125,18 +2160,14 @@ fun BackupSectionsDialog(
 		containerColor = MaterialTheme.colorScheme.surface,
 		title = {
 			Text(
-				text = if (isImportMode) "Select Sections to Import" else "Select Sections to Export",
+				text = if (isImportMode) sys.backupImportTitle else sys.backupExportTitle,
 				fontWeight = FontWeight.Bold,
 			)
 		},
 		text = {
 			Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
 				Text(
-					text = if (isImportMode) {
-						"Choose whether to restore lists & custom rules, general configuration, or everything:"
-					} else {
-						"Export everything into one backup or share lists/rules separately from device configuration:"
-					},
+					text = if (isImportMode) sys.backupImportDesc else sys.backupExportDesc,
 					fontSize = 12.sp,
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
 				)
@@ -2155,7 +2186,7 @@ fun BackupSectionsDialog(
 							isDns = isHasDns
 							isApps = isHasApps
 						},
-						label = { Text("All", fontSize = 12.sp, maxLines = 1, softWrap = false) },
+						label = { Text(m.filterAll, fontSize = 12.sp, maxLines = 1, softWrap = false) },
 					)
 					FilterChip(
 						selected = (isLists || isRules) && !isGeneral && !isDns && !isApps,
@@ -2166,7 +2197,7 @@ fun BackupSectionsDialog(
 							isDns = false
 							isApps = false
 						},
-						label = { Text("Lists & Rules Only", fontSize = 12.sp, maxLines = 1, softWrap = false) },
+						label = { Text(sys.backupListsRulesOnly, fontSize = 12.sp, maxLines = 1, softWrap = false) },
 					)
 					FilterChip(
 						selected = !isLists && !isRules && (isGeneral || isDns || isApps),
@@ -2177,7 +2208,7 @@ fun BackupSectionsDialog(
 							isDns = isHasDns
 							isApps = isHasApps
 						},
-						label = { Text("Config Only", fontSize = 12.sp, maxLines = 1, softWrap = false) },
+						label = { Text(sys.backupConfigOnly, fontSize = 12.sp, maxLines = 1, softWrap = false) },
 					)
 				}
 
@@ -2186,40 +2217,40 @@ fun BackupSectionsDialog(
 				Spacer(Modifier.height(4.dp))
 
 				BackupSectionCheckRow(
-					title = if (inspection != null) "Blocklists (${inspection.blocklistsCount})" else "Blocklists",
-					subtitle = "Subscribed & custom remote filter list sources",
+					title = if (inspection != null) "${t.advBlocklists} (${inspection.blocklistsCount})" else t.advBlocklists,
+					subtitle = sys.backupListsSub,
 					isChecked = isLists && isHasLists,
 					isEnabled = isHasLists,
 					onToggle = { isLists = it },
 				)
 				BackupSectionCheckRow(
-					title = if (inspection != null) "Custom Rules (${inspection.customRulesCount})" else "Custom Rules",
-					subtitle = "Exact, wildcard, regex & URL route rules",
+					title = if (inspection != null) "${t.advCustomRules} (${inspection.customRulesCount})" else t.advCustomRules,
+					subtitle = sys.backupRulesSub,
 					isChecked = isRules && isHasRules,
 					isEnabled = isHasRules,
 					onToggle = { isRules = it },
 				)
 				BackupSectionCheckRow(
-					title = "General & Engine Configuration",
-					subtitle = "Theme, HTTPS filtering, \$removeparam, Cosmetic CSS & engine tuning",
+					title = sys.backupGeneralTitle,
+					subtitle = sys.backupGeneralSub,
 					isChecked = isGeneral && isHasGeneral,
 					isEnabled = isHasGeneral,
 					onToggle = { isGeneral = it },
 				)
 				BackupSectionCheckRow(
-					title = "DNS & Network Policies",
-					subtitle = "Upstream DNS, DoH, Strict DoH & Wi-Fi / Mobile overrides",
+					title = sys.backupDnsTitle,
+					subtitle = sys.backupDnsSub,
 					isChecked = isDns && isHasDns,
 					isEnabled = isHasDns,
 					onToggle = { isDns = it },
 				)
 				BackupSectionCheckRow(
 					title = if (inspection != null && inspection.proxyCount > 0) {
-						"Apps, Firewall & Proxies (${inspection.proxyCount} proxies)"
+						"${sys.backupAppsTitle} (${inspection.proxyCount})"
 					} else {
-						"Apps, Firewall & Proxies"
+						sys.backupAppsTitle
 					},
-					subtitle = "Bypassed apps, HTTPS-inspected apps, firewall & SOCKS5/HTTP proxies",
+					subtitle = sys.backupAppsSub,
 					isChecked = isApps && isHasApps,
 					isEnabled = isHasApps,
 					onToggle = { isApps = it },
@@ -2231,12 +2262,12 @@ fun BackupSectionsDialog(
 				enabled = current.hasAnySelected,
 				onClick = { onConfirm(current) },
 			) {
-				Text(if (isImportMode) "Import Selected" else "Export Selected")
+				Text(if (isImportMode) sys.backupImportConfirm else sys.backupExportConfirm)
 			}
 		},
 		dismissButton = {
 			TextButton(onClick = onDismiss) {
-				Text("Cancel")
+				Text(m.cancel)
 			}
 		},
 	)
@@ -2250,6 +2281,7 @@ private fun BackupSectionCheckRow(
 	isEnabled: Boolean,
 	onToggle: (Boolean) -> Unit,
 ) {
+	val sys = tr().sys
 	Row(
 		verticalAlignment = Alignment.CenterVertically,
 		modifier = Modifier
@@ -2272,7 +2304,7 @@ private fun BackupSectionCheckRow(
 				color = if (isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
 			)
 			Text(
-				text = if (isEnabled) subtitle else "Not present in this backup file",
+				text = if (isEnabled) subtitle else sys.backupNotInFile,
 				fontSize = 11.sp,
 				color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isEnabled) 1f else 0.5f),
 			)

@@ -35,10 +35,13 @@ import com.renwixx.trueadblocker.data.escapeSqlLike
 import com.renwixx.trueadblocker.engine.GitHubBlocklistExplorer
 import com.renwixx.trueadblocker.engine.GitHubRawListCandidate
 import com.renwixx.trueadblocker.engine.GitHubRepoItem
+import com.renwixx.trueadblocker.net.AdBlockTileService
 import com.renwixx.trueadblocker.net.AdBlockVpnService
 import com.renwixx.trueadblocker.net.AppUpdater
 import com.renwixx.trueadblocker.net.UpdateInfo
 import com.renwixx.trueadblocker.net.UpstreamProxy
+import com.renwixx.trueadblocker.ui.i18n.AppStrings
+import com.renwixx.trueadblocker.ui.i18n.TranslationManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -284,6 +287,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		}
 		.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0 to 0)
 
+	fun currentStrings(): AppStrings = TranslationManager.resolve(prefs.state.value.languageCode)
+
+	fun setLanguage(code: String) {
+		prefs.update { it.copy(languageCode = code) }
+		AdBlockTileService.requestRefresh(_app)
+		AdBlockVpnService.refreshNotification(_app)
+	}
+
 	fun postMessage(msg: String) {
 		if (msg.isNotEmpty())
 			_toastChannel.trySend(msg)
@@ -303,12 +314,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 	fun snoozeProtection(minutes: Int) {
 		AdBlockVpnService.snooze(_app, minutes)
-		postMessage("Protection snoozed for ${minutes}m")
+		val s = currentStrings()
+		postMessage("${s.sys.msgSnoozedFor} ${minutes}${s.main.minShort}")
 	}
 
 	fun resumeProtection() {
 		AdBlockVpnService.resume(_app)
-		postMessage("Protection resumed")
+		postMessage(currentStrings().sys.msgResumed)
 	}
 
 	fun setAnalyticsAppFilter(appPkg: String) {
@@ -334,7 +346,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	fun clearTrackerParamStats() {
 		viewModelScope.launch(Dispatchers.IO) {
 			_db.trackerParamDao().clearAll()
-			postMessage("Tracker parameter stats cleared")
+			postMessage(currentStrings().sys.msgTrackStatsCleared)
 		}
 	}
 
@@ -342,7 +354,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		viewModelScope.launch(Dispatchers.IO) {
 			_db.ruleDao().upsert(rule)
 			engine.reloadCustomRulesOnly()
-			postMessage(if (rule.isAllow) "Saved Allowed rule" else "Saved Blocked rule")
+			val sys = currentStrings().sys
+			postMessage(if (rule.isAllow) sys.msgSavedAllow else sys.msgSavedBlock)
 		}
 	}
 
@@ -366,7 +379,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 				)
 			)
 			engine.reloadCustomRulesOnly()
-			postMessage(if (isMakeBlocked) "Blocked: $effectivePattern" else "Allowed: $effectivePattern")
+			val m = currentStrings().main
+			postMessage(if (isMakeBlocked) "${m.filterBlocked}: $effectivePattern" else "${m.filterAllowed}: $effectivePattern")
 		}
 	}
 
@@ -388,7 +402,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		viewModelScope.launch(Dispatchers.IO) {
 			_app.traffic.clearAll()
 			refreshAnalytics()
-			postMessage("Traffic history cleared")
+			postMessage(currentStrings().sys.msgHistoryCleared)
 		}
 	}
 
@@ -422,7 +436,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		engine.cancelActiveSync()
 		_syncWorkerJob?.cancel()
 		_syncWorkerJob = null
-		postMessage("Sync stopped — previous blocklists kept")
+		postMessage(currentStrings().sys.msgSyncStopped)
 	}
 
 	fun toggleBlocklist(src: BlocklistSource) {
@@ -441,17 +455,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		enqueueSyncTask {
 			val res = engine.syncBlocklist(src.copy(isEnabled = true))
 			if (res.isFailure && res.exceptionOrNull() !is CancellationException)
-				postMessage("Sync error (${src.title}): ${res.exceptionOrNull()?.message}")
+				postMessage("${currentStrings().sys.msgSyncError} (${src.title}): ${res.exceptionOrNull()?.message}")
 		}
 	}
 
 	fun refreshSingleBlocklist(src: BlocklistSource) {
 		enqueueSyncTask {
 			val res = engine.syncBlocklist(src)
+			val sys = currentStrings().sys
 			if (res.isSuccess)
-				postMessage("${src.title} updated")
+				postMessage("${src.title}: ${sys.msgUpdated}")
 			else if (res.exceptionOrNull() !is CancellationException)
-				postMessage("Update failed: ${res.exceptionOrNull()?.message}")
+				postMessage("${sys.msgUpdateFailed}: ${res.exceptionOrNull()?.message}")
 		}
 	}
 
@@ -460,7 +475,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			val isCompleted = engine.syncAllEnabled(isForce = true)
 			if (isCompleted) {
 				prefs.update { it.copy(lastAutoSyncMs = System.currentTimeMillis()) }
-				postMessage("Enabled blocklists updated")
+				postMessage(currentStrings().sys.msgListsUpdated)
 			}
 		}
 	}
@@ -484,10 +499,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		}
 		enqueueSyncTask {
 			val res = engine.syncBlocklist(src)
+			val sys = currentStrings().sys
 			if (res.isSuccess)
-				postMessage("Added & synced ${src.title}")
+				postMessage("${sys.msgAddedSynced}: ${src.title}")
 			else if (res.exceptionOrNull() !is CancellationException)
-				postMessage("Download failed: ${res.exceptionOrNull()?.message}")
+				postMessage("${sys.msgDownloadFailed}: ${res.exceptionOrNull()?.message}")
 		}
 	}
 
@@ -501,27 +517,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 	fun importLocalBlocklistContent(fileName: String, content: String) {
 		viewModelScope.launch(Dispatchers.IO) {
+			val sys = currentStrings().sys
 			runCatching {
 				val id = "local_${System.currentTimeMillis()}"
 				engine.importLocalListFile(id, fileName.ifBlank { "Local Filter" }, content)
-				postMessage("Imported filter list: $fileName")
+				postMessage("${sys.msgListImported}: $fileName")
 			}.onFailure { e ->
-				postMessage("Import failed: ${e.message}")
+				postMessage("${sys.msgImportError}: ${e.message}")
 			}
 		}
 	}
 
 	fun importLocalBlocklistStream(fileName: String, openStream: () -> InputStream?) {
 		viewModelScope.launch(Dispatchers.IO) {
+			val sys = currentStrings().sys
 			runCatching {
-				val stream = openStream() ?: throw IllegalStateException("Cannot read selected file")
+				val stream = openStream() ?: throw IllegalStateException(sys.msgFileOpenFailed)
 				val id = "local_${System.currentTimeMillis()}"
 				stream.use { inp ->
 					engine.importLocalListStream(id, fileName.ifBlank { "Local Filter" }, inp)
 				}
-				postMessage("Imported filter list: $fileName")
+				postMessage("${sys.msgListImported}: $fileName")
 			}.onFailure { e ->
-				postMessage("Import failed: ${e.message}")
+				postMessage("${sys.msgImportError}: ${e.message}")
 			}
 		}
 	}
@@ -533,7 +551,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		viewModelScope.launch {
 			val res = GitHubBlocklistExplorer.searchRepos(query)
 			res.onSuccess { _githubRepos.value = it }
-				.onFailure { postMessage("GitHub search failed: ${it.message}") }
+				.onFailure { postMessage("${currentStrings().sys.msgGhSearchFailed}: ${it.message}") }
 			_isGithubLoading.value = false
 		}
 	}
@@ -544,7 +562,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		viewModelScope.launch {
 			val res = GitHubBlocklistExplorer.listFilterFilesInRepo(repo)
 			res.onSuccess { _repoFiles.value = it }
-				.onFailure { postMessage("Failed to load repo tree: ${it.message}") }
+				.onFailure { postMessage("${currentStrings().sys.msgRepoTreeFailed}: ${it.message}") }
 			_isRepoFilesLoading.value = false
 		}
 	}
@@ -556,7 +574,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	fun generateCa() {
 		viewModelScope.launch(Dispatchers.Default) {
 			ca.generateOrRegenerateCa()
-			postMessage("Root CA generated — save & install .crt in Android Settings")
+			postMessage(currentStrings().sys.msgCaGenerated)
 		}
 	}
 
@@ -740,14 +758,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 				mutable.add(profile)
 			cur.copy(proxies = mutable)
 		}
-		postMessage("Saved proxy: ${profile.name}")
+		postMessage("${currentStrings().sys.msgProxySaved}: ${profile.name}")
 	}
 
 	fun deleteProxyProfile(id: String) {
 		prefs.update { cur ->
 			cur.copy(proxies = cur.proxies.filterNot { it.id == id })
 		}
-		postMessage("Proxy removed")
+		postMessage(currentStrings().sys.msgProxyRemoved)
 	}
 
 	fun toggleProxyProfileEnabled(id: String) {
@@ -777,7 +795,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		prefs.update { cur ->
 			cur.copy(proxies = cur.proxies.map { if (it.id == target.id) updatedTarget else it })
 		}
-		postMessage(if (isAdded) "Routed via ${target.name}" else "Removed from ${target.name}")
+		val sys = currentStrings().sys
+		postMessage(if (isAdded) "${sys.msgRoutedVia} ${target.name}" else "${sys.msgRemovedFrom} ${target.name}")
 
 		return true
 	}
@@ -792,10 +811,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 				{ sock -> svc.protect(sock) }
 			}
 			val res = UpstreamProxy.testProxyLatency(profile, protector)
+			val sys = currentStrings().sys
 			res.onSuccess { ms ->
-				postMessage("${profile.name}: handshake OK (${ms} ms)")
+				postMessage("${profile.name}: ${sys.msgProxyOk} (${ms} ms)")
 			}.onFailure { e ->
-				postMessage("${profile.name} failed: ${e.message ?: "Unreachable"}")
+				postMessage("${profile.name} ${sys.msgProxyFailed}: ${e.message ?: sys.msgUnreachable}")
 			}
 			_testingProxyId.value = ""
 		}
@@ -803,7 +823,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 	fun resetEngineTuning() {
 		prefs.resetEngineTuningToDefaults()
-		postMessage("Engine parameters restored to defaults")
+		postMessage(currentStrings().sys.msgDefaultsRestored)
 	}
 
 	suspend fun buildBackupJson(sections: BackupSections = BackupSections()): String {
@@ -814,6 +834,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 	fun stageBackupImport(text: String) {
 		viewModelScope.launch(Dispatchers.IO) {
+			val sys = currentStrings().sys
 			runCatching {
 				val info = prefs.inspectBackupContent(text)
 				if (info.isPlainTextRules) {
@@ -826,12 +847,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 					)
 					prefs.importJson(text, _db, rulesOnly)
 					engine.reloadCustomRulesOnly()
-					postMessage("Imported ${info.customRulesCount} custom rule(s)")
+					postMessage(sys.msgRulesImported.format(info.customRulesCount))
 				} else {
 					_stagedImport.value = text to info
 				}
 			}.onFailure {
-				postMessage("Import error: ${it.message}")
+				postMessage("${sys.msgImportError}: ${it.message}")
 			}
 		}
 	}
@@ -843,14 +864,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			return
 
 		viewModelScope.launch(Dispatchers.IO) {
+			val sys = currentStrings().sys
 			runCatching {
 				prefs.importJson(staged.first, _db, sections)
 				engine.reloadFromDiskAndDb()
-				postMessage("Selected backup sections imported")
+				postMessage(sys.msgBackupImported)
 				if (sections.isBlocklists)
 					refreshAllBlocklists()
 			}.onFailure {
-				postMessage("Import error: ${it.message}")
+				postMessage("${sys.msgImportError}: ${it.message}")
 			}
 		}
 	}
@@ -869,24 +891,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 		viewModelScope.launch(Dispatchers.IO) {
 			val res = AppUpdater.checkForUpdate()
+			val s = currentStrings()
 			res.onSuccess { info ->
 				if (info != null) {
 					_updateState.value = UpdateUiState.Available(info)
 					if (!isSilent)
-						postMessage("Update available: ${info.versionName}")
+						postMessage("${s.main.homeUpdateAvailable}: ${info.versionName}")
 				} else {
 					_updateState.value = UpdateUiState.UpToDate
 					if (!isSilent)
-						postMessage("You are on the latest version")
+						postMessage(s.sys.msgLatestVersion)
 				}
 			}.onFailure { err ->
 				if (isSilent) {
 					if (_updateState.value is UpdateUiState.Checking)
 						_updateState.value = UpdateUiState.Idle
 				} else {
-					val msg = err.message ?: "Network error"
+					val msg = err.message ?: s.sys.msgNetworkError
 					_updateState.value = UpdateUiState.Error(msg)
-					postMessage("Update check failed: $msg")
+					postMessage("${s.sys.msgUpdateCheckFailed}: $msg")
 				}
 			}
 		}
@@ -909,29 +932,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			val res = AppUpdater.downloadAndVerifyApk(_app, info) { p ->
 				_updateState.value = UpdateUiState.Downloading(info, p)
 			}
+			val sys = currentStrings().sys
 			res.onSuccess { apkFile ->
 				_updateState.value = UpdateUiState.ReadyToInstall(info, apkFile)
 				withContext(Dispatchers.Main) {
 					triggerApkInstall(apkFile)
 				}
 			}.onFailure { err ->
-				val msg = err.message ?: "Download failed"
+				val msg = err.message ?: sys.msgDownloadFailed
 				_updateState.value = UpdateUiState.Error(msg)
-				postMessage("Update failed: $msg")
+				postMessage("${sys.msgUpdateFailed}: $msg")
 			}
 		}
 	}
 
 	private fun triggerApkInstall(apkFile: File) {
+		val sys = currentStrings().sys
 		if (!AppUpdater.canInstallPackages(_app)) {
-			postMessage("Enable 'Install unknown apps' for TrueBlock, then tap Install")
+			postMessage(sys.msgEnableUnknownApps)
 			runCatching { AppUpdater.openUnknownSourcesSettings(_app) }
 			return
 		}
 		runCatching {
 			AppUpdater.launchApkInstaller(_app, apkFile)
 		}.onFailure { err ->
-			postMessage("Installer error: ${err.message}")
+			postMessage("${sys.msgInstallerError}: ${err.message}")
 		}
 	}
 }
