@@ -189,6 +189,7 @@ data class AppConfig(
 	val accentArgb: Int = 0xFF2979FF.toInt(),
 	val isPureOled: Boolean = true,
 	val themeMode: Int = THEME_OLED,
+	val languageCode: String = "system",
 	val isAutoUpdateLists: Boolean = true,
 	val autoUpdateIntervalHours: Int = 24,
 	val lastAutoSyncMs: Long = 0L,
@@ -381,6 +382,7 @@ class AppPrefs(ctx: Context) {
 			accentArgb = _sp.getInt("accent_argb", 0xFF2979FF.toInt()),
 			isPureOled = loadedThemeMode == THEME_OLED,
 			themeMode = loadedThemeMode,
+			languageCode = _sp.getString("app_language_code", "system") ?: "system",
 			isAutoUpdateLists = _sp.getBoolean("is_auto_update_lists", true),
 			autoUpdateIntervalHours = _sp.getInt("auto_update_hours", 24),
 			lastAutoSyncMs = _sp.getLong("last_auto_sync_ms", 0L),
@@ -451,6 +453,7 @@ class AppPrefs(ctx: Context) {
 			if (next.accentArgb != prev.accentArgb) ed.putInt("accent_argb", next.accentArgb)
 			if (next.isPureOled != prev.isPureOled) ed.putBoolean("is_pure_oled", next.isPureOled)
 			if (next.themeMode != prev.themeMode) ed.putInt("theme_mode", next.themeMode)
+			if (next.languageCode != prev.languageCode) ed.putString("app_language_code", next.languageCode)
 			if (next.isAutoUpdateLists != prev.isAutoUpdateLists) ed.putBoolean("is_auto_update_lists", next.isAutoUpdateLists)
 			if (next.autoUpdateIntervalHours != prev.autoUpdateIntervalHours) ed.putInt("auto_update_hours", next.autoUpdateIntervalHours)
 			if (next.lastAutoSyncMs != prev.lastAutoSyncMs) ed.putLong("last_auto_sync_ms", next.lastAutoSyncMs)
@@ -536,6 +539,7 @@ class AppPrefs(ctx: Context) {
 				settingsObj.put("accentArgb", cfg.accentArgb)
 				settingsObj.put("isPureOled", cfg.isPureOled)
 				settingsObj.put("themeMode", cfg.themeMode)
+				settingsObj.put("languageCode", cfg.languageCode)
 				settingsObj.put("isAutoUpdateLists", cfg.isAutoUpdateLists)
 				settingsObj.put("autoUpdateIntervalHours", cfg.autoUpdateIntervalHours)
 				settingsObj.put("vpnClientIp", cfg.vpnClientIp)
@@ -732,6 +736,7 @@ class AppPrefs(ctx: Context) {
 						accentArgb = s.optInt("accentArgb", next.accentArgb),
 						themeMode = importedTheme,
 						isPureOled = importedTheme == THEME_OLED,
+						languageCode = s.optString("languageCode", next.languageCode),
 						isAutoUpdateLists = s.optBoolean("isAutoUpdateLists", next.isAutoUpdateLists),
 						autoUpdateIntervalHours = s.optInt("autoUpdateIntervalHours", next.autoUpdateIntervalHours),
 						vpnClientIp = s.optString("vpnClientIp", next.vpnClientIp),

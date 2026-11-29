@@ -273,8 +273,13 @@ class DatabaseAndPipelineTest {
 		assertEquals(1L, ads.cnameHits)
 		assertEquals(2L, db.trackerParamDao().observeTotalRemoved().first())
 
+		val appHourly = db.trafficDao().getHourlyActivityForApp("com.browser", 1_700_000_000_000L - 3_600_000L)
+		assertEquals(1, appHourly.size)
+		assertEquals(2L, appHourly.first().blockedCount)
+
 		pipeline.clearAll()
 		assertEquals(0L, db.trafficDao().observeTotalRequests().first())
 		assertEquals(0, db.trafficDao().countAgg())
+		assertTrue(db.trafficDao().getHourlyActivityForApp("com.browser", 0L).isEmpty())
 	}
 }

@@ -103,6 +103,7 @@ class AppPrefsAndBackupTest {
 		prefs.update {
 			it.copy(
 				themeMode = THEME_LIGHT,
+				languageCode = "ru",
 				customCosmeticCss = ".promo{display:none}",
 				dnsPresetKey = "quad9",
 				isUseDoh = true,
@@ -151,6 +152,7 @@ class AppPrefsAndBackupTest {
 		// Import remaining sections
 		prefs.importJson(fullJson, db, BackupSections())
 		assertEquals(THEME_LIGHT, prefs.state.value.themeMode)
+		assertEquals("ru", prefs.state.value.languageCode)
 		assertEquals(1, prefs.state.value.proxies.size)
 		assertEquals(1, db.ruleDao().getAll().size)
 		assertEquals(1, db.blocklistDao().getAll().size)

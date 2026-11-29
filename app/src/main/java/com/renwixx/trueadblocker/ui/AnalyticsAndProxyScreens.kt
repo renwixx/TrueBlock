@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,8 +30,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
@@ -61,11 +65,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,26 +89,47 @@ import com.renwixx.trueadblocker.data.L3_MODE_AUTO
 import com.renwixx.trueadblocker.data.L3_MODE_OFF
 import com.renwixx.trueadblocker.data.ProxyProfile
 import com.renwixx.trueadblocker.net.CertAuthority
+import com.renwixx.trueadblocker.ui.i18n.tr
 import com.renwixx.trueadblocker.ui.theme.ShieldGreen
 import com.renwixx.trueadblocker.ui.theme.ShieldRed
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
+import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.roundToInt
+
+internal fun formatChartHourLabel(hourEpoch: Long, tz: TimeZone = TimeZone.getDefault()): String {
+	val cal = Calendar.getInstance(tz)
+	cal.timeInMillis = hourEpoch * 3_600_000L
+	return "%02d:00".format(Locale.US, cal.get(Calendar.HOUR_OF_DAY))
+}
+
+internal fun formatChartHourRange(hourEpoch: Long, tz: TimeZone = TimeZone.getDefault()): String {
+	return "${formatChartHourLabel(hourEpoch, tz)} – ${formatChartHourLabel(hourEpoch + 1L, tz)}"
+}
 
 @Composable
-fun AnalyticsScreen(vm: MainViewModel) {
+fun AnalyticsScreen(
+	vm: MainViewModel,
+	onOpenAppActivity: (String) -> Unit = {},
+) {
+	val s = tr()
 	val totalReq by vm.totalRequests.collectAsState()
 	val totalBlocked by vm.totalBlocked.collectAsState()
 	val totalCname by vm.totalCnameUncloaked.collectAsState()
 	val totalParams by vm.totalTrackerParamsRemoved.collectAsState()
 	val topParams by vm.topTrackerParams.collectAsState()
 	val hourly by vm.hourlyBuckets.collectAsState()
+	val chartAppFilter by vm.analyticsAppFilter.collectAsState()
+	val loggedApps by vm.loggedApps.collectAsState()
 	val topApps by vm.topAppsBreakdown.collectAsState()
 	val cfg by vm.config.collectAsState()
 	val labelRev by vm.labelRevision.collectAsState()
 	val accent = MaterialTheme.colorScheme.primary
 
 	var isParamEditorOpen by remember { mutableStateOf(false) }
+	var isChartAppPickerOpen by remember { mutableStateOf(false) }
 	var isInitialLoaded by remember { mutableStateOf(false) }
 
 	LaunchedEffect(totalReq) {
@@ -115,9 +144,12 @@ fun AnalyticsScreen(vm: MainViewModel) {
 
 	val blockRatio = if (totalReq > 0L) (totalBlocked.toDouble() * 100.0 / totalReq.toDouble()) else 0.0
 	val fmt = remember { NumberFormat.getIntegerInstance(Locale.US) }
+	val chartFilterLabel = remember(chartAppFilter, labelRev, s.allApps) {
+		if (chartAppFilter.isEmpty()) s.allApps else vm.appLabelFast(chartAppFilter)
+	}
 
 	Column(modifier = Modifier.fillMaxSize()) {
-		ScreenHeader(title = "Analytics") {
+		ScreenHeader(title = s.analyticsTitle) {
 			IconButton(onClick = { vm.refreshAnalytics() }) {
 				Icon(Icons.Default.Refresh, contentDescription = "Refresh analytics")
 			}
@@ -132,16 +164,16 @@ fun AnalyticsScreen(vm: MainViewModel) {
 
 		Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
 			KpiStatCard(
-				title = "Block Ratio",
+				title = s.kpiBlockRatio,
 				value = "%.1f%%".format(Locale.US, blockRatio),
 				subtitle = "${fmt.format(totalBlocked)} / ${fmt.format(totalReq)}",
 				valueColor = ShieldRed,
 				modifier = Modifier.weight(1f),
 			)
 			KpiStatCard(
-				title = "Total Requests",
+				title = s.kpiTotalRequests,
 				value = fmt.format(totalReq),
-				subtitle = "${fmt.format((totalReq - totalBlocked).coerceAtLeast(0L))} allowed",
+				subtitle = "${fmt.format((totalReq - totalBlocked).coerceAtLeast(0L))} ${s.kpiAllowed}",
 				valueColor = accent,
 				modifier = Modifier.weight(1f),
 			)
@@ -151,18 +183,18 @@ fun AnalyticsScreen(vm: MainViewModel) {
 
 		Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
 			KpiStatCard(
-				title = "Tracker Params Removed",
+				title = s.kpiTrackerParams,
 				value = fmt.format(totalParams),
-				subtitle = if (cfg.isRemoveTrackParams) "Tap to edit rules" else "Cleaner disabled",
+				subtitle = if (cfg.isRemoveTrackParams) s.kpiTapToEditRules else s.kpiCleanerDisabled,
 				valueColor = ShieldGreen,
 				modifier = Modifier
 					.weight(1f)
 					.clickable { isParamEditorOpen = true },
 			)
 			KpiStatCard(
-				title = "CNAME Uncloaked",
+				title = s.kpiCnameUncloaked,
 				value = fmt.format(totalCname),
-				subtitle = if (cfg.isCnameUncloaking) "Depth <= ${cfg.maxCnameDepth}" else "Uncloaking off",
+				subtitle = if (cfg.isCnameUncloaking) "Depth <= ${cfg.maxCnameDepth}" else s.kpiUncloakingOff,
 				valueColor = accent,
 				modifier = Modifier.weight(1f),
 			)
@@ -170,26 +202,47 @@ fun AnalyticsScreen(vm: MainViewModel) {
 
 		Spacer(Modifier.height(16.dp))
 
-		SectionContainer(title = "24-Hour Request Volume (Hourly)") {
-			HourlyStackedBarChart(
+		SectionContainer(
+			title = s.chartTitle24h,
+			trailing = {
+				FilterChip(
+					selected = chartAppFilter.isNotEmpty(),
+					onClick = { isChartAppPickerOpen = true },
+					leadingIcon = {
+						Icon(Icons.Default.FilterList, contentDescription = null, modifier = Modifier.size(14.dp))
+					},
+					label = {
+						Text(
+							text = chartFilterLabel,
+							fontSize = 11.sp,
+							maxLines = 1,
+							overflow = TextOverflow.Ellipsis,
+							modifier = Modifier.width(84.dp),
+						)
+					},
+				)
+			},
+		) {
+			HourlyDualLineChart(
 				buckets = hourly,
-				blockedColor = ShieldRed,
-				allowedColor = accent,
+				totalColor = accent,
+				filteredColor = ShieldRed,
+				fmt = fmt,
 			)
 		}
 
 		Spacer(Modifier.height(16.dp))
 
 		SectionContainer(
-			title = "Stripped URL Tracking Parameters",
+			title = s.strippedParamsTitle,
 			trailing = {
 				Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
 					TextButton(onClick = { isParamEditorOpen = true }) {
-						Text("Rules", fontSize = 12.sp)
+						Text(s.rulesButton, fontSize = 12.sp)
 					}
 					if (topParams.isNotEmpty()) {
 						TextButton(onClick = { vm.clearTrackerParamStats() }) {
-							Text("Clear", fontSize = 12.sp, color = ShieldRed)
+							Text(s.clearButton, fontSize = 12.sp, color = ShieldRed)
 						}
 					}
 				}
@@ -197,7 +250,7 @@ fun AnalyticsScreen(vm: MainViewModel) {
 		) {
 			if (topParams.isEmpty()) {
 				Text(
-					text = "No tracking query parameters stripped yet. Browse via HTTPS/HTTP proxy to strip utm_*, fbclid, gclid, igshid, yclid, and \$removeparam tokens.",
+					text = s.strippedParamsEmpty,
 					fontSize = 12.sp,
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
 				)
@@ -220,7 +273,7 @@ fun AnalyticsScreen(vm: MainViewModel) {
 							)
 						}
 						Text(
-							text = "Last stripped on ${p.lastHost} • ${formatRelativeTime(p.lastSeen)}",
+							text = "${p.lastHost} • ${formatRelativeTime(p.lastSeen)}",
 							fontSize = 11.sp,
 							color = MaterialTheme.colorScheme.onSurfaceVariant,
 							maxLines = 1,
@@ -240,14 +293,20 @@ fun AnalyticsScreen(vm: MainViewModel) {
 
 		Spacer(Modifier.height(16.dp))
 
-		SectionContainer(title = "Top Apps by Network Activity") {
+		SectionContainer(title = s.topAppsTitle) {
 			if (topApps.isEmpty()) {
 				Text(
-					text = "App breakdown populates automatically as apps generate DNS, HTTP/S, or L3 traffic.",
+					text = s.topAppsEmpty,
 					fontSize = 12.sp,
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
 				)
 			} else {
+				Text(
+					text = s.topAppsTapHint,
+					fontSize = 11.sp,
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
+				)
+				Spacer(Modifier.height(6.dp))
 				for (row in topApps.take(20)) {
 					val label = remember(row.appPkg, labelRev) { vm.appLabelFast(row.appPkg) }
 					val isFw = cfg.firewallWifiApps.contains(row.appPkg) || cfg.firewallMobileApps.contains(row.appPkg)
@@ -255,12 +314,16 @@ fun AnalyticsScreen(vm: MainViewModel) {
 
 					Row(
 						verticalAlignment = Alignment.CenterVertically,
-						modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+						modifier = Modifier
+							.fillMaxWidth()
+							.clip(RoundedCornerShape(8.dp))
+							.clickable { onOpenAppActivity(row.appPkg) }
+							.padding(vertical = 6.dp, horizontal = 2.dp),
 					) {
 						Column(modifier = Modifier.weight(1f)) {
 							Text(label, fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 							Text(
-								text = "${fmt.format(row.blockedHits)} blocked / ${fmt.format(row.totalHits)} total • ${row.uniqueDomains} targets",
+								text = "${fmt.format(row.blockedHits)} ${s.blockedLabel} / ${fmt.format(row.totalHits)} ${s.totalLabel} • ${row.uniqueDomains} ${s.targetsLabel}",
 								fontSize = 11.sp,
 								color = MaterialTheme.colorScheme.onSurfaceVariant,
 							)
@@ -276,7 +339,7 @@ fun AnalyticsScreen(vm: MainViewModel) {
 						FilterChip(
 							selected = isFw,
 							onClick = { vm.toggleAppFirewallBoth(row.appPkg) },
-							label = { Text(if (isFw) "Firewalled" else "Firewall", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+							label = { Text(if (isFw) s.firewallOn else s.firewallOff, fontSize = 11.sp, maxLines = 1, softWrap = false) },
 						)
 					}
 					HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
@@ -286,6 +349,22 @@ fun AnalyticsScreen(vm: MainViewModel) {
 
 		Spacer(Modifier.height(24.dp))
 		}
+	}
+
+	if (isChartAppPickerOpen) {
+		val allCandidatePkgs = remember(topApps, loggedApps) {
+			(topApps.map { it.appPkg } + loggedApps).distinct()
+		}
+		AnalyticsAppFilterDialog(
+			vm = vm,
+			candidatePkgs = allCandidatePkgs,
+			selectedPkg = chartAppFilter,
+			onSelect = { pkg ->
+				vm.setAnalyticsAppFilter(pkg)
+				isChartAppPickerOpen = false
+			},
+			onDismiss = { isChartAppPickerOpen = false },
+		)
 	}
 
 	if (isParamEditorOpen) {
@@ -350,12 +429,14 @@ private fun SectionContainer(
 }
 
 @Composable
-private fun HourlyStackedBarChart(
+private fun HourlyDualLineChart(
 	buckets: List<HourlyBucket>,
-	blockedColor: Color,
-	allowedColor: Color,
+	totalColor: Color,
+	filteredColor: Color,
+	fmt: NumberFormat,
 ) {
-	val nowHour = System.currentTimeMillis() / 3_600_000L
+	val s = tr()
+	val nowHour = remember(buckets) { System.currentTimeMillis() / 3_600_000L }
 	val startHour = nowHour - 23L
 	val byHour = remember(buckets) { buckets.associateBy { it.hourEpoch } }
 	val series = remember(byHour, startHour) {
@@ -365,71 +446,216 @@ private fun HourlyStackedBarChart(
 		}
 	}
 	val peak = series.maxOfOrNull { it.blockedCount + it.allowedCount }?.coerceAtLeast(1L) ?: 1L
-	val emptyBarColor = MaterialTheme.colorScheme.outline
+	val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+	val surfaceColor = MaterialTheme.colorScheme.surface
+	val guideColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+
+	var selectedIdx by remember(startHour) { mutableStateOf<Int?>(null) }
+
+	val axisTickIndices = remember { listOf(0, 4, 8, 12, 16, 20, 23) }
+	val axisLabels = remember(series) {
+		axisTickIndices.map { idx -> formatChartHourLabel(series[idx].hourEpoch) }
+	}
 
 	Column(modifier = Modifier.fillMaxWidth()) {
 		Row(
 			horizontalArrangement = Arrangement.SpaceBetween,
+			verticalAlignment = Alignment.CenterVertically,
 			modifier = Modifier.fillMaxWidth(),
 		) {
 			Row(verticalAlignment = Alignment.CenterVertically) {
-				Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(blockedColor))
+				Box(Modifier.size(9.dp).clip(RoundedCornerShape(5.dp)).background(totalColor))
 				Spacer(Modifier.width(5.dp))
-				Text("Blocked", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				Text(s.chartTotalLine, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 				Spacer(Modifier.width(12.dp))
-				Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(allowedColor))
+				Box(Modifier.size(9.dp).clip(RoundedCornerShape(5.dp)).background(filteredColor))
 				Spacer(Modifier.width(5.dp))
-				Text("Allowed", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				Text(s.chartFilteredLine, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 			}
-			Text("Peak: $peak / hr", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+			Text(
+				"${s.chartPeakPerHr}: ${fmt.format(peak)} ${s.chartPerHrSuffix}",
+				fontSize = 11.sp,
+				color = MaterialTheme.colorScheme.onSurfaceVariant,
+			)
 		}
 
-		Spacer(Modifier.height(10.dp))
+		Spacer(Modifier.height(8.dp))
+
+		val sel = selectedIdx?.let { series.getOrNull(it) }
+		if (sel != null) {
+			val selTot = sel.blockedCount + sel.allowedCount
+			val selPct = if (selTot > 0L) (sel.blockedCount * 100.0 / selTot.toDouble()) else 0.0
+			Row(
+				verticalAlignment = Alignment.CenterVertically,
+				modifier = Modifier
+					.fillMaxWidth()
+					.clip(RoundedCornerShape(8.dp))
+					.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+					.padding(horizontal = 10.dp, vertical = 6.dp),
+			) {
+				Text(
+					text = formatChartHourRange(sel.hourEpoch),
+					fontSize = 11.5.sp,
+					fontWeight = FontWeight.Bold,
+				)
+				Spacer(Modifier.width(10.dp))
+				Text(
+					text = "${s.chartTotalLine}: ${fmt.format(selTot)}",
+					fontSize = 11.5.sp,
+					fontWeight = FontWeight.SemiBold,
+					color = totalColor,
+				)
+				Spacer(Modifier.width(10.dp))
+				Text(
+					text = "${s.chartFilteredLine}: ${fmt.format(sel.blockedCount)} (%.0f%%)".format(Locale.US, selPct),
+					fontSize = 11.5.sp,
+					fontWeight = FontWeight.SemiBold,
+					color = filteredColor,
+					modifier = Modifier.weight(1f),
+					maxLines = 1,
+					overflow = TextOverflow.Ellipsis,
+				)
+				Icon(
+					imageVector = Icons.Default.Close,
+					contentDescription = s.close,
+					modifier = Modifier
+						.size(16.dp)
+						.clickable { selectedIdx = null },
+					tint = MaterialTheme.colorScheme.onSurfaceVariant,
+				)
+			}
+		} else {
+			Text(
+				text = s.chartTapHint,
+				fontSize = 10.5.sp,
+				color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+			)
+		}
+
+		Spacer(Modifier.height(8.dp))
 
 		Canvas(
 			modifier = Modifier
 				.fillMaxWidth()
-				.height(136.dp),
+				.height(152.dp)
+				.pointerInput(series) {
+					val padX = 10.dp.toPx()
+					fun xToIndex(x: Float): Int {
+						val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+						val stepX = usableW / (series.size - 1).coerceAtLeast(1).toFloat()
+						return ((x - padX) / stepX).roundToInt().coerceIn(0, series.lastIndex)
+					}
+					detectTapGestures { offset ->
+						val idx = xToIndex(offset.x)
+						selectedIdx = if (selectedIdx == idx) null else idx
+					}
+				}
+				.pointerInput(series) {
+					val padX = 10.dp.toPx()
+					fun xToIndex(x: Float): Int {
+						val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+						val stepX = usableW / (series.size - 1).coerceAtLeast(1).toFloat()
+						return ((x - padX) / stepX).roundToInt().coerceIn(0, series.lastIndex)
+					}
+					detectHorizontalDragGestures { change, _ ->
+						change.consume()
+						selectedIdx = xToIndex(change.position.x)
+					}
+				},
 		) {
 			val count = series.size
-			val slotW = size.width / count.toFloat()
-			val barW = (slotW * 0.68f).coerceAtLeast(3f)
-			val padX = (slotW - barW) / 2f
-			val maxH = size.height
+			val padX = 10.dp.toPx()
+			val padTop = 10.dp.toPx()
+			val padBottom = 8.dp.toPx()
+			val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+			val usableH = (size.height - padTop - padBottom).coerceAtLeast(1f)
+			val baseY = size.height - padBottom
+			val stepX = usableW / (count - 1).coerceAtLeast(1).toFloat()
 
+			// Horizontal dashed grid lines (0%, 50%, 100%)
+			val dashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+			for (frac in listOf(0f, 0.5f, 1f)) {
+				val gy = baseY - usableH * frac
+				drawLine(
+					color = gridColor,
+					start = Offset(padX, gy),
+					end = Offset(size.width - padX, gy),
+					strokeWidth = 1.dp.toPx(),
+					pathEffect = if (frac == 0f) null else dashEffect,
+				)
+			}
+
+			val totalPts = ArrayList<Offset>(count)
+			val filteredPts = ArrayList<Offset>(count)
 			for (i in 0 until count) {
 				val b = series[i]
-				val tot = b.blockedCount + b.allowedCount
-				val x = i * slotW + padX
-				if (tot <= 0L) {
-					drawRoundRect(
-						color = emptyBarColor,
-						topLeft = Offset(x, maxH - 3f),
-						size = Size(barW, 3f),
-						cornerRadius = CornerRadius(2f, 2f),
-					)
-					continue
-				}
+				val x = padX + i * stepX
+				val tot = (b.blockedCount + b.allowedCount).toFloat()
+				val blk = b.blockedCount.toFloat()
+				val yTot = baseY - (tot / peak.toFloat()).coerceIn(0f, 1f) * usableH
+				val yBlk = baseY - (blk / peak.toFloat()).coerceIn(0f, 1f) * usableH
+				totalPts.add(Offset(x, yTot))
+				filteredPts.add(Offset(x, yBlk))
+			}
 
-				val totalBarH = ((tot.toFloat() / peak.toFloat()) * (maxH - 6f)).coerceAtLeast(4f)
-				val blockedH = (b.blockedCount.toFloat() / tot.toFloat()) * totalBarH
-				val allowedH = totalBarH - blockedH
-
-				if (allowedH > 0.5f) {
-					drawRoundRect(
-						color = allowedColor.copy(alpha = 0.78f),
-						topLeft = Offset(x, maxH - totalBarH),
-						size = Size(barW, allowedH),
-						cornerRadius = CornerRadius(3f, 3f),
-					)
+			fun drawAreaAndLine(pts: List<Offset>, color: Color) {
+				if (pts.size < 2)
+					return
+				val areaPath = Path().apply {
+					moveTo(pts.first().x, baseY)
+					for (p in pts)
+						lineTo(p.x, p.y)
+					lineTo(pts.last().x, baseY)
+					close()
 				}
-				if (blockedH > 0.5f) {
-					drawRoundRect(
-						color = blockedColor,
-						topLeft = Offset(x, maxH - blockedH),
-						size = Size(barW, blockedH),
-						cornerRadius = CornerRadius(3f, 3f),
-					)
+				drawPath(path = areaPath, color = color.copy(alpha = 0.12f))
+
+				val linePath = Path().apply {
+					moveTo(pts.first().x, pts.first().y)
+					for (i in 1 until pts.size)
+						lineTo(pts[i].x, pts[i].y)
+				}
+				drawPath(
+					path = linePath,
+					color = color,
+					style = Stroke(
+						width = 2.2.dp.toPx(),
+						cap = StrokeCap.Round,
+						join = StrokeJoin.Round,
+					),
+				)
+			}
+
+			drawAreaAndLine(totalPts, totalColor)
+			drawAreaAndLine(filteredPts, filteredColor)
+
+			// Vertical selection guide
+			val curSel = selectedIdx
+			if (curSel != null && curSel in 0 until count) {
+				val gx = totalPts[curSel].x
+				drawLine(
+					color = guideColor,
+					start = Offset(gx, padTop),
+					end = Offset(gx, baseY),
+					strokeWidth = 1.2.dp.toPx(),
+					pathEffect = dashEffect,
+				)
+			}
+
+			// Dots at every hourly point
+			val dotRadius = 2.8.dp.toPx()
+			val selOuterR = 5.5.dp.toPx()
+			val selInnerR = 3.0.dp.toPx()
+			for (i in 0 until count) {
+				val isSel = i == curSel
+				if (isSel) {
+					drawCircle(color = totalColor, radius = selOuterR, center = totalPts[i])
+					drawCircle(color = surfaceColor, radius = selInnerR, center = totalPts[i])
+					drawCircle(color = filteredColor, radius = selOuterR, center = filteredPts[i])
+					drawCircle(color = surfaceColor, radius = selInnerR, center = filteredPts[i])
+				} else {
+					drawCircle(color = totalColor, radius = dotRadius, center = totalPts[i])
+					drawCircle(color = filteredColor, radius = dotRadius, center = filteredPts[i])
 				}
 			}
 		}
@@ -439,10 +665,119 @@ private fun HourlyStackedBarChart(
 			horizontalArrangement = Arrangement.SpaceBetween,
 			modifier = Modifier.fillMaxWidth(),
 		) {
-			Text("-24h", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-			Text("-12h", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-			Text("-6h", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-			Text("Now", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+			for (lbl in axisLabels) {
+				Text(lbl, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+			}
+		}
+	}
+}
+
+@Composable
+private fun AnalyticsAppFilterDialog(
+	vm: MainViewModel,
+	candidatePkgs: List<String>,
+	selectedPkg: String,
+	onSelect: (String) -> Unit,
+	onDismiss: () -> Unit,
+) {
+	val s = tr()
+	val labelRev by vm.labelRevision.collectAsState()
+	val accent = MaterialTheme.colorScheme.primary
+	var search by remember { mutableStateOf("") }
+
+	val filtered = remember(candidatePkgs, search, labelRev) {
+		val q = search.trim().lowercase()
+		if (q.isEmpty()) {
+			candidatePkgs
+		} else {
+			candidatePkgs.filter { pkg ->
+				pkg.lowercase().contains(q) || vm.appLabelFast(pkg).lowercase().contains(q)
+			}
+		}
+	}
+
+	Dialog(
+		onDismissRequest = onDismiss,
+		properties = DialogProperties(usePlatformDefaultWidth = false),
+	) {
+		Surface(
+			shape = RoundedCornerShape(16.dp),
+			color = MaterialTheme.colorScheme.surface,
+			modifier = Modifier
+				.fillMaxWidth(0.92f)
+				.padding(vertical = 24.dp),
+		) {
+			Column(modifier = Modifier.padding(16.dp)) {
+				Text(s.chartTitle24h, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+				Spacer(Modifier.height(8.dp))
+				OutlinedTextField(
+					value = search,
+					onValueChange = { search = it },
+					singleLine = true,
+					placeholder = { Text(s.searchPlaceholder) },
+					leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+					modifier = Modifier.fillMaxWidth(),
+				)
+				Spacer(Modifier.height(8.dp))
+				LazyColumn(modifier = Modifier.height(320.dp)) {
+					item {
+						Row(
+							verticalAlignment = Alignment.CenterVertically,
+							modifier = Modifier
+								.fillMaxWidth()
+								.clip(RoundedCornerShape(8.dp))
+								.clickable { onSelect("") }
+								.padding(vertical = 10.dp, horizontal = 8.dp),
+						) {
+							Text(
+								text = s.allApps,
+								fontWeight = if (selectedPkg.isEmpty()) FontWeight.Bold else FontWeight.Medium,
+								color = if (selectedPkg.isEmpty()) accent else MaterialTheme.colorScheme.onSurface,
+								modifier = Modifier.weight(1f),
+							)
+							if (selectedPkg.isEmpty())
+								Icon(Icons.Default.Check, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+						}
+						HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+					}
+					items(filtered, key = { it }) { pkg ->
+						val label = remember(pkg, labelRev) { vm.appLabelFast(pkg) }
+						val isSelected = pkg == selectedPkg
+						Row(
+							verticalAlignment = Alignment.CenterVertically,
+							modifier = Modifier
+								.fillMaxWidth()
+								.clip(RoundedCornerShape(8.dp))
+								.clickable { onSelect(pkg) }
+								.padding(vertical = 9.dp, horizontal = 8.dp),
+						) {
+							Column(modifier = Modifier.weight(1f)) {
+								Text(
+									text = label,
+									fontSize = 13.5.sp,
+									fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+									color = if (isSelected) accent else MaterialTheme.colorScheme.onSurface,
+									maxLines = 1,
+									overflow = TextOverflow.Ellipsis,
+								)
+								Text(
+									text = pkg,
+									fontSize = 10.5.sp,
+									color = MaterialTheme.colorScheme.onSurfaceVariant,
+									maxLines = 1,
+									overflow = TextOverflow.Ellipsis,
+								)
+							}
+							if (isSelected)
+								Icon(Icons.Default.Check, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+						}
+					}
+				}
+				Spacer(Modifier.height(8.dp))
+				Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+					TextButton(onClick = onDismiss) { Text(s.close) }
+				}
+			}
 		}
 	}
 }

@@ -42,6 +42,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -72,6 +73,8 @@ import com.renwixx.trueadblocker.ui.BackupSectionsDialog
 import com.renwixx.trueadblocker.ui.HomeScreen
 import com.renwixx.trueadblocker.ui.MainViewModel
 import com.renwixx.trueadblocker.ui.SettingsScreen
+import com.renwixx.trueadblocker.ui.i18n.LocalAppStrings
+import com.renwixx.trueadblocker.ui.i18n.TranslationManager
 import com.renwixx.trueadblocker.ui.theme.TrueAdBlockerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -249,6 +252,8 @@ class MainActivity : ComponentActivity() {
 				launchVpnConsentOrStart()
 			}
 
+			val strings = remember(cfg.languageCode) { TranslationManager.resolve(cfg.languageCode) }
+			CompositionLocalProvider(LocalAppStrings provides strings) {
 			TrueAdBlockerTheme(
 				accentArgb = cfg.accentArgb,
 				themeMode = cfg.themeMode,
@@ -288,36 +293,36 @@ class MainActivity : ComponentActivity() {
 								NavigationBarItem(
 									selected = selectedTab == 0,
 									onClick = { navigateTo(0) },
-									icon = { Icon(Icons.Default.Shield, contentDescription = "Home") },
-									label = { Text("Home", fontSize = 11.sp, maxLines = 1) },
+									icon = { Icon(Icons.Default.Shield, contentDescription = strings.navHome) },
+									label = { Text(strings.navHome, fontSize = 11.sp, maxLines = 1) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 1,
 									onClick = { navigateTo(1) },
-									icon = { Icon(Icons.Default.BarChart, contentDescription = "Activity") },
-									label = { Text("Activity", fontSize = 11.sp, maxLines = 1) },
+									icon = { Icon(Icons.Default.BarChart, contentDescription = strings.navActivity) },
+									label = { Text(strings.navActivity, fontSize = 11.sp, maxLines = 1) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 2,
 									onClick = { navigateTo(2) },
-									icon = { Icon(Icons.Default.PieChart, contentDescription = "Analytics") },
-									label = { Text("Analytics", fontSize = 11.sp, maxLines = 1) },
+									icon = { Icon(Icons.Default.PieChart, contentDescription = strings.navAnalytics) },
+									label = { Text(strings.navAnalytics, fontSize = 11.sp, maxLines = 1) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 3,
 									onClick = { navigateTo(3, AdvancedSubScreen.HUB) },
-									icon = { Icon(Icons.Default.Tune, contentDescription = "Advanced") },
-									label = { Text("Advanced", fontSize = 11.sp, maxLines = 1) },
+									icon = { Icon(Icons.Default.Tune, contentDescription = strings.navAdvanced) },
+									label = { Text(strings.navAdvanced, fontSize = 11.sp, maxLines = 1) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 4,
 									onClick = { navigateTo(4) },
-									icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
-									label = { Text("Settings", fontSize = 11.sp, maxLines = 1) },
+									icon = { Icon(Icons.Default.Settings, contentDescription = strings.navSettings) },
+									label = { Text(strings.navSettings, fontSize = 11.sp, maxLines = 1) },
 									colors = navColors,
 								)
 							}
@@ -354,7 +359,19 @@ class MainActivity : ComponentActivity() {
 									onOpenEngineConfig = { navigateTo(3, AdvancedSubScreen.ENGINE_CONFIG) },
 								)
 								1 -> ActivityScreen(vm = vm)
-								2 -> AnalyticsScreen(vm = vm)
+								2 -> AnalyticsScreen(
+									vm = vm,
+									onOpenAppActivity = { pkg ->
+										vm.updateActivityFilter {
+											it.copy(
+												appPkgFilter = pkg,
+												query = "",
+												selectedHttpsDomain = "",
+											)
+										}
+										navigateTo(1)
+									},
+								)
 								3 -> AdvancedScreen(
 									vm = vm,
 									currentSub = dest.advancedSub,
@@ -414,6 +431,7 @@ class MainActivity : ComponentActivity() {
 						onConfirm = { sections -> vm.confirmStagedImport(sections) },
 					)
 				}
+			}
 			}
 		}
 	}

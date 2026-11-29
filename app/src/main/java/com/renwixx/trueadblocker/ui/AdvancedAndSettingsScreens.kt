@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
@@ -66,6 +68,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -93,6 +96,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.renwixx.trueadblocker.ui.i18n.LanguageGroup
+import com.renwixx.trueadblocker.ui.i18n.TranslationManager
+import com.renwixx.trueadblocker.ui.i18n.tr
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -232,8 +240,9 @@ private fun AdvancedHubView(
 	}
 	val enabledProxies = cfg.proxies.count { it.isEnabled }
 
+	val s = tr()
 	Column(modifier = Modifier.fillMaxSize()) {
-		ScreenHeader(title = "Advanced")
+		ScreenHeader(title = s.advancedTitle)
 		Column(
 			modifier = Modifier
 				.fillMaxSize()
@@ -244,21 +253,21 @@ private fun AdvancedHubView(
 		HubCardRow(
 			icon = Icons.Default.Edit,
 			accent = accent,
-			title = "Custom Rules Editor",
-			subtitle = "${rulesSummary.first} blocked • ${rulesSummary.second} allowed — Exact / Wildcard / Regex / Routes",
+			title = s.advCustomRules,
+			subtitle = "${rulesSummary.first} ${s.blockedLabel} • ${rulesSummary.second} ${s.kpiAllowed} — Exact / Wildcard / Regex / Routes",
 			onClick = { onSelect(AdvancedSubScreen.CUSTOM_RULES) },
 		)
 		HubCardRow(
 			icon = Icons.Default.Shield,
 			accent = accent,
-			title = "Blocklists & GitHub Explorer",
-			subtitle = "$activeLists/${lists.size} active • Browse GitHub lists, add direct URL • $autoText",
+			title = s.advBlocklists,
+			subtitle = "$activeLists/${lists.size} • $autoText",
 			onClick = { onSelect(AdvancedSubScreen.BLOCKLISTS) },
 		)
 		HubCardRow(
 			icon = Icons.Default.Lock,
 			accent = accent,
-			title = "HTTPS & URL Route Filtering",
+			title = s.advHttpsFiltering,
 			subtitle = when {
 				cfg.isHttpsFiltering && ca.isInstalledInSystem -> "Active & Trusted by Chrome — filtering HTTPS routes ($httpsCnt apps)"
 				cfg.isHttpsFiltering && ca.isReady -> "CA generated — install .crt in Android Settings"
@@ -269,29 +278,29 @@ private fun AdvancedHubView(
 		HubCardRow(
 			icon = Icons.Default.SwapHoriz,
 			accent = accent,
-			title = "Per-App Proxies (SOCKS5 / HTTP)",
-			subtitle = "$enabledProxies/${cfg.proxies.size} active — route apps (e.g. WhatsApp) via SOCKS5 or HTTP CONNECT",
+			title = s.advProxies,
+			subtitle = "$enabledProxies/${cfg.proxies.size} — SOCKS5 / HTTP CONNECT",
 			onClick = { onSelect(AdvancedSubScreen.PROXIES) },
 		)
 		HubCardRow(
 			icon = Icons.Default.Apps,
 			accent = accent,
-			title = "Apps & Per-App Firewall",
-			subtitle = "$bypassedCnt bypassed • $httpsCnt HTTPS • $fwCnt firewalled",
+			title = s.advAppsPolicy,
+			subtitle = "$bypassedCnt bypassed • $httpsCnt HTTPS • $fwCnt ${s.firewallOn}",
 			onClick = { onSelect(AdvancedSubScreen.APPS) },
 		)
 		HubCardRow(
 			icon = Icons.Default.Wifi,
 			accent = accent,
-			title = "Networks & DNS",
-			subtitle = "Upstream DNS / DoH & separate Wi-Fi / Mobile policies",
+			title = s.advNetworksDns,
+			subtitle = "Upstream DNS / DoH & Wi-Fi / Mobile",
 			onClick = { onSelect(AdvancedSubScreen.NETWORKS) },
 		)
 		HubCardRow(
 			icon = Icons.Default.Tune,
 			accent = accent,
-			title = "Live Engine & Protocol Config",
-			subtitle = "Edit MTU, VPN IPs, L3 capture, CNAME, \$removeparam, Cosmetic CSS & timeouts on the fly",
+			title = s.advEngineConfig,
+			subtitle = "MTU, VPN IPs, L3, CNAME, \$removeparam, Cosmetic CSS",
 			onClick = { onSelect(AdvancedSubScreen.ENGINE_CONFIG) },
 		)
 			Spacer(Modifier.height(12.dp))
@@ -1663,24 +1672,50 @@ fun SettingsScreen(
 	onImportBackup: () -> Unit,
 	onOpenEngineConfig: () -> Unit = {},
 ) {
+	val s = tr()
 	val cfg by vm.config.collectAsState()
 	val stats by vm.engineStats.collectAsState()
 	val updateState by vm.updateState.collectAsState()
 	val accent = MaterialTheme.colorScheme.primary
 
 	var isColorPickerOpen by remember { mutableStateOf(false) }
+	var isLanguagePickerOpen by remember { mutableStateOf(false) }
 
 	Column(modifier = Modifier.fillMaxSize()) {
-		ScreenHeader(title = "Settings")
+		ScreenHeader(title = s.settingsTitle)
 		Column(
 			modifier = Modifier
 				.fillMaxSize()
 				.verticalScroll(rememberScrollState())
 				.padding(horizontal = 16.dp, vertical = 4.dp),
 		) {
-			Text("Appearance", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
+			Text(s.secAppearance, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
 			Spacer(Modifier.height(8.dp))
 
+		Row(
+			verticalAlignment = Alignment.CenterVertically,
+			modifier = Modifier
+				.fillMaxWidth()
+				.clip(RoundedCornerShape(12.dp))
+				.background(MaterialTheme.colorScheme.surface)
+				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+				.clickable { isLanguagePickerOpen = true }
+				.padding(14.dp),
+		) {
+			Icon(Icons.Default.Language, contentDescription = null, tint = accent)
+			Spacer(Modifier.width(14.dp))
+			Column(modifier = Modifier.weight(1f)) {
+				Text(s.languageTitle, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+				Text(
+					TranslationManager.displayNameFor(cfg.languageCode, s),
+					fontSize = 12.sp,
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
+				)
+			}
+			Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+		}
+
+		Spacer(Modifier.height(8.dp))
 		Row(
 			verticalAlignment = Alignment.CenterVertically,
 			modifier = Modifier
@@ -1694,7 +1729,7 @@ fun SettingsScreen(
 			Icon(Icons.Default.Palette, contentDescription = null, tint = accent)
 			Spacer(Modifier.width(14.dp))
 			Column(modifier = Modifier.weight(1f)) {
-				Text("Accent Color", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+				Text(s.accentColor, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
 				Text("#%06X".format(cfg.accentArgb and 0xFFFFFF), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 			}
 			Box(
@@ -1715,9 +1750,9 @@ fun SettingsScreen(
 				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
 				.padding(14.dp),
 		) {
-			Text("Theme Mode", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+			Text(s.themeMode, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
 			Text(
-				text = "Switch between pure AMOLED black (#000000), dark slate, or light theme",
+				text = s.themeModeDesc,
 				fontSize = 12.sp,
 				color = MaterialTheme.colorScheme.onSurfaceVariant,
 			)
@@ -1726,42 +1761,42 @@ fun SettingsScreen(
 				FilterChip(
 					selected = cfg.themeMode == THEME_OLED,
 					onClick = { vm.prefs.update { it.copy(themeMode = THEME_OLED) } },
-					label = { Text("OLED Black", fontSize = 12.sp, maxLines = 1, softWrap = false) },
+					label = { Text(s.themeOled, fontSize = 12.sp, maxLines = 1, softWrap = false) },
 				)
 				FilterChip(
 					selected = cfg.themeMode == THEME_DARK,
 					onClick = { vm.prefs.update { it.copy(themeMode = THEME_DARK) } },
-					label = { Text("Dark", fontSize = 12.sp, maxLines = 1, softWrap = false) },
+					label = { Text(s.themeDark, fontSize = 12.sp, maxLines = 1, softWrap = false) },
 				)
 				FilterChip(
 					selected = cfg.themeMode == THEME_LIGHT,
 					onClick = { vm.prefs.update { it.copy(themeMode = THEME_LIGHT) } },
-					label = { Text("Light", fontSize = 12.sp, maxLines = 1, softWrap = false) },
+					label = { Text(s.themeLight, fontSize = 12.sp, maxLines = 1, softWrap = false) },
 				)
 			}
 		}
 
 		Spacer(Modifier.height(18.dp))
-		Text("Automation & Database Optimization", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
+		Text(s.secAutomation, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
 		Spacer(Modifier.height(8.dp))
 
 		SettingSwitchCard(
-			title = "Start on Device Boot",
-			subtitle = "Automatically launch VPN protection after Android restarts (BOOT_COMPLETED)",
+			title = s.startOnBoot,
+			subtitle = "BOOT_COMPLETED",
 			isChecked = cfg.isStartOnBoot,
 			onToggle = { v -> vm.prefs.update { it.copy(isStartOnBoot = v) } },
 		)
 		Spacer(Modifier.height(8.dp))
 		SettingSwitchCard(
-			title = "Auto-Update Blocklists (Every ${cfg.autoUpdateIntervalHours}h)",
-			subtitle = "Configure custom timer or manual sync under Advanced -> Blocklists -> Auto-Sync",
+			title = "${s.autoUpdateLists} (${cfg.autoUpdateIntervalHours}h)",
+			subtitle = "Advanced -> Blocklists -> Auto-Sync",
 			isChecked = cfg.isAutoUpdateLists,
 			onToggle = { v -> vm.prefs.update { it.copy(isAutoUpdateLists = v) } },
 		)
 		Spacer(Modifier.height(8.dp))
 		SettingSwitchCard(
-			title = "Record Live Raw Request Stream",
-			subtitle = "Keep per-request raw log alongside aggregated domain/route counters",
+			title = s.recordRawStream,
+			subtitle = "LIVE RAW",
 			isChecked = cfg.isRawLoggingEnabled,
 			onToggle = { v -> vm.prefs.update { it.copy(isRawLoggingEnabled = v) } },
 		)
@@ -1775,7 +1810,7 @@ fun SettingsScreen(
 				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
 				.padding(14.dp),
 		) {
-			Text("Aggregated DB Retention Limit", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+			Text(s.dbRetentionLimit, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
 			Text(
 				text = "Compact (domain/route, count, firstSeen, lastSeen) rows kept locally",
 				fontSize = 12.sp,
@@ -1797,13 +1832,13 @@ fun SettingsScreen(
 		HubCardRow(
 			icon = Icons.Default.Tune,
 			accent = accent,
-			title = "Open Full Live Engine Config",
-			subtitle = "Edit VPN IPs, MTU, L3 capture, CNAME uncloaking, \$removeparam, Cosmetic CSS & timeouts",
+			title = s.openEngineConfig,
+			subtitle = "VPN IPs, MTU, L3, CNAME, \$removeparam, Cosmetic CSS",
 			onClick = onOpenEngineConfig,
 		)
 
 		Spacer(Modifier.height(14.dp))
-		Text("Backup & Restore", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
+		Text(s.secBackup, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
 		Spacer(Modifier.height(8.dp))
 
 		Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1813,7 +1848,7 @@ fun SettingsScreen(
 			) {
 				Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
 				Spacer(Modifier.width(6.dp))
-				Text("Export Backup")
+				Text(s.exportBackup, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			}
 			OutlinedButton(
 				onClick = onImportBackup,
@@ -1821,12 +1856,12 @@ fun SettingsScreen(
 			) {
 				Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
 				Spacer(Modifier.width(6.dp))
-				Text("Import Backup")
+				Text(s.importBackup, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			}
 		}
 
 		Spacer(Modifier.height(18.dp))
-		Text("About", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
+		Text(s.secAbout, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
 		Spacer(Modifier.height(8.dp))
 
 		Column(
@@ -1928,6 +1963,170 @@ fun SettingsScreen(
 				isColorPickerOpen = false
 			},
 		)
+	}
+
+	if (isLanguagePickerOpen) {
+		LanguagePickerDialog(
+			selectedCode = cfg.languageCode,
+			onSelect = { code ->
+				vm.prefs.update { it.copy(languageCode = code) }
+				isLanguagePickerOpen = false
+			},
+			onDismiss = { isLanguagePickerOpen = false },
+		)
+	}
+}
+
+@Composable
+private fun LanguagePickerDialog(
+	selectedCode: String,
+	onSelect: (String) -> Unit,
+	onDismiss: () -> Unit,
+) {
+	val s = tr()
+	val accent = MaterialTheme.colorScheme.primary
+	var query by remember { mutableStateOf("") }
+
+	val filtered = remember(query) {
+		val q = query.trim().lowercase()
+		if (q.isEmpty()) {
+			TranslationManager.supportedLanguages
+		} else {
+			TranslationManager.supportedLanguages.filter {
+				it.nativeName.lowercase().contains(q) ||
+					it.englishName.lowercase().contains(q) ||
+					it.code.lowercase().contains(q)
+			}
+		}
+	}
+
+	val sysItems = remember(filtered) { filtered.filter { it.group == LanguageGroup.SYSTEM } }
+	val cisItems = remember(filtered) { filtered.filter { it.group == LanguageGroup.CIS } }
+	val worldItems = remember(filtered) { filtered.filter { it.group == LanguageGroup.WORLD } }
+
+	Dialog(
+		onDismissRequest = onDismiss,
+		properties = DialogProperties(usePlatformDefaultWidth = false),
+	) {
+		Surface(
+			shape = RoundedCornerShape(16.dp),
+			color = MaterialTheme.colorScheme.surface,
+			modifier = Modifier
+				.fillMaxWidth(0.92f)
+				.padding(vertical = 24.dp),
+		) {
+			Column(modifier = Modifier.padding(16.dp)) {
+				Text(s.languageTitle, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+				Spacer(Modifier.height(8.dp))
+				OutlinedTextField(
+					value = query,
+					onValueChange = { query = it },
+					singleLine = true,
+					placeholder = { Text(s.searchPlaceholder) },
+					leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+					modifier = Modifier.fillMaxWidth(),
+				)
+				Spacer(Modifier.height(8.dp))
+				LazyColumn(modifier = Modifier.height(380.dp)) {
+					if (sysItems.isNotEmpty()) {
+						items(sysItems, key = { it.code }) { opt ->
+							val isSel = selectedCode.equals(opt.code, ignoreCase = true) || selectedCode.isBlank()
+							Row(
+								verticalAlignment = Alignment.CenterVertically,
+								modifier = Modifier
+									.fillMaxWidth()
+									.clip(RoundedCornerShape(8.dp))
+									.clickable { onSelect(opt.code) }
+									.padding(vertical = 10.dp, horizontal = 8.dp),
+							) {
+								Text(
+									text = TranslationManager.displayNameFor(opt.code, s),
+									fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+									color = if (isSel) accent else MaterialTheme.colorScheme.onSurface,
+									modifier = Modifier.weight(1f),
+								)
+								if (isSel)
+									Icon(Icons.Default.Check, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+							}
+						}
+					}
+
+					if (cisItems.isNotEmpty()) {
+						item {
+							Text(
+								text = s.languageGroupCis,
+								fontSize = 11.5.sp,
+								fontWeight = FontWeight.SemiBold,
+								color = accent,
+								modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 8.dp),
+							)
+						}
+						items(cisItems, key = { it.code }) { opt ->
+							val isSel = selectedCode.equals(opt.code, ignoreCase = true)
+							Row(
+								verticalAlignment = Alignment.CenterVertically,
+								modifier = Modifier
+									.fillMaxWidth()
+									.clip(RoundedCornerShape(8.dp))
+									.clickable { onSelect(opt.code) }
+									.padding(vertical = 9.dp, horizontal = 8.dp),
+							) {
+								Column(modifier = Modifier.weight(1f)) {
+									Text(
+										text = opt.nativeName,
+										fontSize = 14.sp,
+										fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+										color = if (isSel) accent else MaterialTheme.colorScheme.onSurface,
+									)
+									Text(opt.englishName, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+								}
+								if (isSel)
+									Icon(Icons.Default.Check, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+							}
+						}
+					}
+
+					if (worldItems.isNotEmpty()) {
+						item {
+							Text(
+								text = s.languageGroupWorld,
+								fontSize = 11.5.sp,
+								fontWeight = FontWeight.SemiBold,
+								color = accent,
+								modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 8.dp),
+							)
+						}
+						items(worldItems, key = { it.code }) { opt ->
+							val isSel = selectedCode.equals(opt.code, ignoreCase = true)
+							Row(
+								verticalAlignment = Alignment.CenterVertically,
+								modifier = Modifier
+									.fillMaxWidth()
+									.clip(RoundedCornerShape(8.dp))
+									.clickable { onSelect(opt.code) }
+									.padding(vertical = 9.dp, horizontal = 8.dp),
+							) {
+								Column(modifier = Modifier.weight(1f)) {
+									Text(
+										text = opt.nativeName,
+										fontSize = 14.sp,
+										fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+										color = if (isSel) accent else MaterialTheme.colorScheme.onSurface,
+									)
+									Text(opt.englishName, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+								}
+								if (isSel)
+									Icon(Icons.Default.Check, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+							}
+						}
+					}
+				}
+				Spacer(Modifier.height(8.dp))
+				Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+					TextButton(onClick = onDismiss) { Text(s.close) }
+				}
+			}
+		}
 	}
 }
 

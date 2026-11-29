@@ -108,6 +108,7 @@ import com.renwixx.trueadblocker.data.AggregatedLog
 import com.renwixx.trueadblocker.data.CustomRule
 import com.renwixx.trueadblocker.data.HttpsDomainGroup
 import com.renwixx.trueadblocker.data.RawLog
+import com.renwixx.trueadblocker.ui.i18n.tr
 import com.renwixx.trueadblocker.ui.theme.ShieldGreen
 import com.renwixx.trueadblocker.ui.theme.ShieldRed
 import java.text.NumberFormat
@@ -155,15 +156,16 @@ fun HomeScreen(
 	} else {
 		1f
 	}
+	val s = tr()
 	val statusHeadline = when {
 		vpn.isRunning && vpn.isSnoozed -> {
 			val mm = vpn.snoozeRemainingSec / 60
 			val ss = vpn.snoozeRemainingSec % 60
-			"SNOOZED (%d:%02d)".format(mm, ss)
+			"${s.statusSnoozed} (%d:%02d)".format(mm, ss)
 		}
-		vpn.isRunning && vpn.isPausedByNetworkRule -> "PAUSED (${vpn.activeTransport.uppercase()})"
-		vpn.isRunning -> "ACTIVE"
-		else -> "DEACTIVATED"
+		vpn.isRunning && vpn.isPausedByNetworkRule -> "${s.statusPaused} (${vpn.activeTransport.uppercase()})"
+		vpn.isRunning -> s.statusActive
+		else -> s.statusDeactivated
 	}
 
 	Column(
@@ -185,35 +187,35 @@ fun HomeScreen(
 					onDismissRequest = { isMenuOpen = false },
 				) {
 					DropdownMenuItem(
-						text = { Text("Activity Logs") },
+						text = { Text(s.menuActivityLogs) },
 						onClick = {
 							isMenuOpen = false
 							onOpenActivity()
 						},
 					)
 					DropdownMenuItem(
-						text = { Text("HTTPS Route Setup") },
+						text = { Text(s.menuHttpsSetup) },
 						onClick = {
 							isMenuOpen = false
 							onOpenHttpsSetup()
 						},
 					)
 					DropdownMenuItem(
-						text = { Text("Live Engine Config") },
+						text = { Text(s.menuEngineConfig) },
 						onClick = {
 							isMenuOpen = false
 							onOpenEngineConfig()
 						},
 					)
 					DropdownMenuItem(
-						text = { Text("Sync Blocklists") },
+						text = { Text(s.menuSyncBlocklists) },
 						onClick = {
 							isMenuOpen = false
 							vm.refreshAllBlocklists()
 						},
 					)
 					DropdownMenuItem(
-						text = { Text("Settings") },
+						text = { Text(s.navSettings) },
 						onClick = {
 							isMenuOpen = false
 							onOpenSettings()
@@ -669,8 +671,9 @@ fun ActivityScreen(vm: MainViewModel) {
 		vm.updateActivityFilter { it.copy(selectedHttpsDomain = "") }
 	}
 
+	val s = tr()
 	Column(modifier = Modifier.fillMaxSize()) {
-		ScreenHeader(title = "Activity") {
+		ScreenHeader(title = s.activityTitle) {
 			if (filter.viewMode == ACTIVITY_MODE_HTTPS_URLS) {
 				FilterChip(
 					selected = filter.isHttpsLiveStream,

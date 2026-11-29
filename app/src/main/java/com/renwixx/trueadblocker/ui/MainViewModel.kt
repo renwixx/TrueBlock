@@ -159,6 +159,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	private val _hourlyBuckets = MutableStateFlow<List<HourlyBucket>>(emptyList())
 	val hourlyBuckets: StateFlow<List<HourlyBucket>> = _hourlyBuckets.asStateFlow()
 
+	private val _analyticsAppFilter = MutableStateFlow("")
+	val analyticsAppFilter: StateFlow<String> = _analyticsAppFilter.asStateFlow()
+
 	private val _topAppsBreakdown = MutableStateFlow<List<AppTrafficRow>>(emptyList())
 	val topAppsBreakdown: StateFlow<List<AppTrafficRow>> = _topAppsBreakdown.asStateFlow()
 
@@ -308,10 +311,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		postMessage("Protection resumed")
 	}
 
+	fun setAnalyticsAppFilter(appPkg: String) {
+		if (_analyticsAppFilter.value == appPkg)
+			return
+		_analyticsAppFilter.value = appPkg
+		refreshAnalytics()
+	}
+
 	fun refreshAnalytics() {
 		viewModelScope.launch(Dispatchers.IO) {
 			val since = System.currentTimeMillis() - 24L * 3_600_000L
-			_hourlyBuckets.value = _db.trafficDao().getHourlyActivity(since)
+			val appPkg = _analyticsAppFilter.value
+			_hourlyBuckets.value = if (appPkg.isEmpty()) {
+				_db.trafficDao().getHourlyActivity(since)
+			} else {
+				_db.trafficDao().getHourlyActivityForApp(appPkg, since)
+			}
 			_topAppsBreakdown.value = _db.trafficDao().getTopAppsBreakdown(30)
 		}
 	}
