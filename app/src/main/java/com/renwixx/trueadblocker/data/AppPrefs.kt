@@ -193,6 +193,9 @@ data class AppConfig(
 	val isAutoUpdateLists: Boolean = true,
 	val autoUpdateIntervalHours: Int = 24,
 	val lastAutoSyncMs: Long = 0L,
+	val isAutoCheckUpdates: Boolean = true,
+	val lastUpdateCheckMs: Long = 0L,
+	val lastNotifiedUpdateKey: String = "",
 	val vpnClientIp: String = "10.111.222.2",
 	val vpnDnsIp: String = "10.111.222.1",
 	val vpnMtu: Int = 1500,
@@ -386,6 +389,9 @@ class AppPrefs(ctx: Context) {
 			isAutoUpdateLists = _sp.getBoolean("is_auto_update_lists", true),
 			autoUpdateIntervalHours = _sp.getInt("auto_update_hours", 24),
 			lastAutoSyncMs = _sp.getLong("last_auto_sync_ms", 0L),
+			isAutoCheckUpdates = _sp.getBoolean("is_auto_check_updates", true),
+			lastUpdateCheckMs = _sp.getLong("last_update_check_ms", 0L),
+			lastNotifiedUpdateKey = _sp.getString("last_notified_update_key", "") ?: "",
 			vpnClientIp = _sp.getString("vpn_client_ip", "10.111.222.2") ?: "10.111.222.2",
 			vpnDnsIp = _sp.getString("vpn_dns_ip", "10.111.222.1") ?: "10.111.222.1",
 			vpnMtu = _sp.getInt("vpn_mtu", 1500),
@@ -457,6 +463,9 @@ class AppPrefs(ctx: Context) {
 			if (next.isAutoUpdateLists != prev.isAutoUpdateLists) ed.putBoolean("is_auto_update_lists", next.isAutoUpdateLists)
 			if (next.autoUpdateIntervalHours != prev.autoUpdateIntervalHours) ed.putInt("auto_update_hours", next.autoUpdateIntervalHours)
 			if (next.lastAutoSyncMs != prev.lastAutoSyncMs) ed.putLong("last_auto_sync_ms", next.lastAutoSyncMs)
+			if (next.isAutoCheckUpdates != prev.isAutoCheckUpdates) ed.putBoolean("is_auto_check_updates", next.isAutoCheckUpdates)
+			if (next.lastUpdateCheckMs != prev.lastUpdateCheckMs) ed.putLong("last_update_check_ms", next.lastUpdateCheckMs)
+			if (next.lastNotifiedUpdateKey != prev.lastNotifiedUpdateKey) ed.putString("last_notified_update_key", next.lastNotifiedUpdateKey)
 			if (next.vpnClientIp != prev.vpnClientIp) ed.putString("vpn_client_ip", next.vpnClientIp)
 			if (next.vpnDnsIp != prev.vpnDnsIp) ed.putString("vpn_dns_ip", next.vpnDnsIp)
 			if (next.vpnMtu != prev.vpnMtu) ed.putInt("vpn_mtu", next.vpnMtu)
@@ -542,6 +551,7 @@ class AppPrefs(ctx: Context) {
 				settingsObj.put("languageCode", cfg.languageCode)
 				settingsObj.put("isAutoUpdateLists", cfg.isAutoUpdateLists)
 				settingsObj.put("autoUpdateIntervalHours", cfg.autoUpdateIntervalHours)
+				settingsObj.put("isAutoCheckUpdates", cfg.isAutoCheckUpdates)
 				settingsObj.put("vpnClientIp", cfg.vpnClientIp)
 				settingsObj.put("vpnDnsIp", cfg.vpnDnsIp)
 				settingsObj.put("vpnMtu", cfg.vpnMtu)
@@ -739,6 +749,7 @@ class AppPrefs(ctx: Context) {
 						languageCode = s.optString("languageCode", next.languageCode),
 						isAutoUpdateLists = s.optBoolean("isAutoUpdateLists", next.isAutoUpdateLists),
 						autoUpdateIntervalHours = s.optInt("autoUpdateIntervalHours", next.autoUpdateIntervalHours),
+						isAutoCheckUpdates = s.optBoolean("isAutoCheckUpdates", next.isAutoCheckUpdates),
 						vpnClientIp = s.optString("vpnClientIp", next.vpnClientIp),
 						vpnDnsIp = s.optString("vpnDnsIp", next.vpnDnsIp),
 						vpnMtu = s.optInt("vpnMtu", next.vpnMtu),

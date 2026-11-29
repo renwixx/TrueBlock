@@ -39,6 +39,7 @@ import com.renwixx.trueadblocker.net.AdBlockTileService
 import com.renwixx.trueadblocker.net.AdBlockVpnService
 import com.renwixx.trueadblocker.net.AppUpdater
 import com.renwixx.trueadblocker.net.UpdateInfo
+import com.renwixx.trueadblocker.net.UpdateUiState
 import com.renwixx.trueadblocker.net.UpstreamProxy
 import com.renwixx.trueadblocker.ui.i18n.AppStrings
 import com.renwixx.trueadblocker.ui.i18n.TranslationManager
@@ -95,15 +96,6 @@ data class InstalledAppItem(
 	val isSystem: Boolean,
 )
 
-sealed interface UpdateUiState {
-	data object Idle : UpdateUiState
-	data object Checking : UpdateUiState
-	data object UpToDate : UpdateUiState
-	data class Available(val info: UpdateInfo) : UpdateUiState
-	data class Downloading(val info: UpdateInfo, val progress: Float) : UpdateUiState
-	data class ReadyToInstall(val info: UpdateInfo, val file: File) : UpdateUiState
-	data class Error(val message: String) : UpdateUiState
-}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -186,8 +178,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	private val _stagedImport = MutableStateFlow<Pair<String, BackupInspection>?>(null)
 	val stagedImport: StateFlow<Pair<String, BackupInspection>?> = _stagedImport.asStateFlow()
 
-	private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
-	val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+	val updateState: StateFlow<UpdateUiState> = AppUpdater.state
 
 	private val _toastChannel = Channel<String>(Channel.BUFFERED)
 	val toastEvents: Flow<String> = _toastChannel.receiveAsFlow()
@@ -216,7 +207,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 				_fastLabels[k] = v
 		}
 		loadInstalledAppsIfNeeded()
-		checkForUpdates(isSilent = true)
+		if (prefs.state.value.isAutoCheckUpdates && AppUpdater.state.value is UpdateUiState.Idle)
+			checkForUpdates(isSilent = true)
 	}
 
 	val pagedAggregated: Flow<PagingData<AggregatedLog>> = _activityFilter
@@ -882,33 +874,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	}
 
 	fun checkForUpdates(isSilent: Boolean = false) {
-		val cur = _updateState.value
+		val cur = AppUpdater.state.value
 		if (cur is UpdateUiState.Checking || cur is UpdateUiState.Downloading)
 			return
 
 		if (!isSilent)
-			_updateState.value = UpdateUiState.Checking
+			AppUpdater.updateState(UpdateUiState.Checking)
 
 		viewModelScope.launch(Dispatchers.IO) {
 			val res = AppUpdater.checkForUpdate()
 			val s = currentStrings()
 			res.onSuccess { info ->
+				prefs.update { it.copy(lastUpdateCheckMs = System.currentTimeMillis()) }
 				if (info != null) {
-					_updateState.value = UpdateUiState.Available(info)
-					if (!isSilent)
+					val existing = AppUpdater.state.value
+					val isSameReady = existing is UpdateUiState.ReadyToInstall &&
+						existing.info.identityKey() == info.identityKey() &&
+						existing.file.exists()
+					if (!isSameReady)
+						AppUpdater.updateState(UpdateUiState.Available(info))
+
+					if (isSilent) {
+						val latestCfg = prefs.state.value
+						if (AppUpdater.shouldNotifyUpdate(info, latestCfg.lastNotifiedUpdateKey)) {
+							if (AppUpdater.showUpdateNotification(_app, info, s))
+								prefs.update { it.copy(lastNotifiedUpdateKey = info.identityKey()) }
+						}
+					} else {
 						postMessage("${s.main.homeUpdateAvailable}: ${info.versionName}")
+					}
 				} else {
-					_updateState.value = UpdateUiState.UpToDate
+					AppUpdater.updateState(UpdateUiState.UpToDate)
 					if (!isSilent)
 						postMessage(s.sys.msgLatestVersion)
 				}
 			}.onFailure { err ->
 				if (isSilent) {
-					if (_updateState.value is UpdateUiState.Checking)
-						_updateState.value = UpdateUiState.Idle
+					if (AppUpdater.state.value is UpdateUiState.Checking)
+						AppUpdater.updateState(UpdateUiState.Idle)
 				} else {
 					val msg = err.message ?: s.sys.msgNetworkError
-					_updateState.value = UpdateUiState.Error(msg)
+					AppUpdater.updateState(UpdateUiState.Error(msg))
 					postMessage("${s.sys.msgUpdateCheckFailed}: $msg")
 				}
 			}
@@ -916,7 +922,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	}
 
 	fun downloadAndInstallUpdate() {
-		val cur = _updateState.value
+		val cur = AppUpdater.state.value
 		if (cur is UpdateUiState.ReadyToInstall && cur.file.exists()) {
 			triggerApkInstall(cur.file)
 			return
@@ -927,20 +933,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			else -> return
 		}
 
-		_updateState.value = UpdateUiState.Downloading(info, 0f)
+		AppUpdater.updateState(UpdateUiState.Downloading(info, 0f))
 		viewModelScope.launch(Dispatchers.IO) {
 			val res = AppUpdater.downloadAndVerifyApk(_app, info) { p ->
-				_updateState.value = UpdateUiState.Downloading(info, p)
+				AppUpdater.updateState(UpdateUiState.Downloading(info, p))
 			}
 			val sys = currentStrings().sys
 			res.onSuccess { apkFile ->
-				_updateState.value = UpdateUiState.ReadyToInstall(info, apkFile)
+				AppUpdater.updateState(UpdateUiState.ReadyToInstall(info, apkFile))
 				withContext(Dispatchers.Main) {
 					triggerApkInstall(apkFile)
 				}
 			}.onFailure { err ->
 				val msg = err.message ?: sys.msgDownloadFailed
-				_updateState.value = UpdateUiState.Error(msg)
+				AppUpdater.updateState(UpdateUiState.Error(msg))
 				postMessage("${sys.msgUpdateFailed}: $msg")
 			}
 		}

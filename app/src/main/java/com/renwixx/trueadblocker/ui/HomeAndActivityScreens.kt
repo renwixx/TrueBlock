@@ -1,5 +1,7 @@
 package com.renwixx.trueadblocker.ui
 
+import com.renwixx.trueadblocker.net.UpdateUiState
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -443,7 +445,7 @@ fun HomeScreen(
 			}
 		}
 
-		val isUpdateBannerVisible = updateState is UpdateUiState.Available ||
+		val isUpdateBannerVisible = (updateState is UpdateUiState.Available && (updateState as UpdateUiState.Available).info.isAlert) ||
 			updateState is UpdateUiState.Downloading ||
 			updateState is UpdateUiState.ReadyToInstall
 		AnimatedVisibility(visible = isUpdateBannerVisible) {

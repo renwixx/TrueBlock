@@ -12,6 +12,11 @@ on:
         description: 'Release Tag (e.g. v1.3.1). Leave empty to update latest-build pre-release.'
         required: false
         default: ''
+      send_alert:
+        description: 'Set "alert": true in update.json to send update notification to users.'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -91,6 +96,8 @@ jobs:
 
       - name: Prepare APK and Update Manifest
         env:
+          IS_STABLE: ${{ steps.meta.outputs.is_stable }}
+          SEND_ALERT_INPUT: ${{ inputs.send_alert }}
           REL_TAG: ${{ steps.meta.outputs.rel_tag }}
           VER_CODE: ${{ steps.meta.outputs.ver_code }}
           VER_NAME: ${{ steps.meta.outputs.ver_name }}
@@ -107,13 +114,20 @@ jobs:
           repo = os.environ["GITHUB_REPOSITORY"]
           tag = os.environ["REL_TAG"]
           apk = os.environ["APK_NAME"]
+          commit_msg = os.environ["COMMIT_MSG"]
+          is_alert = (
+            os.environ.get("IS_STABLE", "").lower() == "true"
+            or os.environ.get("SEND_ALERT_INPUT", "").lower() == "true"
+            or "[alert]" in commit_msg.lower()
+          )
           data = {
             "versionCode": int(os.environ["VER_CODE"]),
             "versionName": os.environ["VER_NAME"],
             "commit": os.environ["SHORT_SHA"],
-            "notes": os.environ["COMMIT_MSG"],
+            "notes": commit_msg,
             "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/{apk}",
             "sha256": os.environ["APK_SHA256"],
+            "alert": is_alert,
           }
           with open("app/build/outputs/apk/release/update.json", "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)

@@ -117,6 +117,7 @@ import com.renwixx.trueadblocker.data.THEME_LIGHT
 import com.renwixx.trueadblocker.data.THEME_OLED
 import com.renwixx.trueadblocker.engine.GitHubRepoItem
 import com.renwixx.trueadblocker.net.AdBlockVpnService
+import com.renwixx.trueadblocker.net.UpdateUiState
 import com.renwixx.trueadblocker.ui.theme.ShieldGreen
 import com.renwixx.trueadblocker.ui.theme.ShieldRed
 import java.text.NumberFormat
@@ -1916,6 +1917,23 @@ fun SettingsScreen(
 				color = accent,
 			)
 			Spacer(Modifier.height(10.dp))
+			HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+			Spacer(Modifier.height(8.dp))
+			Row(
+				verticalAlignment = Alignment.CenterVertically,
+				modifier = Modifier.fillMaxWidth(),
+			) {
+				Column(modifier = Modifier.weight(1f)) {
+					Text(sys.updateAutoCheck, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+					Text(sys.updateAutoCheckSub, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				}
+				Spacer(Modifier.width(10.dp))
+				Switch(
+					checked = cfg.isAutoCheckUpdates,
+					onCheckedChange = { on -> vm.prefs.update { it.copy(isAutoCheckUpdates = on) } },
+				)
+			}
+			Spacer(Modifier.height(10.dp))
 			when (val u = updateState) {
 				is UpdateUiState.Checking -> {
 					Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1940,12 +1958,32 @@ fun SettingsScreen(
 					)
 				}
 				is UpdateUiState.Available -> {
-					Text(
-						text = "${m.homeUpdateAvailable}: ${u.info.versionName} (${u.info.commit})",
-						fontSize = 12.sp,
-						fontWeight = FontWeight.SemiBold,
-						color = ShieldGreen,
-					)
+					Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+						Text(
+							text = "${m.homeUpdateAvailable}: ${u.info.versionName} (${u.info.commit})",
+							fontSize = 12.sp,
+							fontWeight = FontWeight.SemiBold,
+							color = if (u.info.isAlert) ShieldGreen else accent,
+							modifier = Modifier.weight(1f, fill = false),
+						)
+						if (!u.info.isAlert) {
+							Box(
+								modifier = Modifier
+									.clip(RoundedCornerShape(6.dp))
+									.background(MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+									.padding(horizontal = 6.dp, vertical = 2.dp),
+							) {
+								Text(
+									text = sys.updateTestBuild,
+									fontSize = 10.sp,
+									fontWeight = FontWeight.SemiBold,
+									color = MaterialTheme.colorScheme.onSurfaceVariant,
+									maxLines = 1,
+									softWrap = false,
+								)
+							}
+						}
+					}
 					if (u.info.notes.isNotEmpty()) {
 						Text(u.info.notes, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
 					}

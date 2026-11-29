@@ -431,6 +431,9 @@ data class SysStrings(
 	val updateChecking: String = "Checking releases...",
 	val updateDownloading: String = "Downloading",
 	val updateDownloadInstall: String = "Download & Install",
+	val updateAutoCheck: String = "Auto-check updates",
+	val updateAutoCheckSub: String = "Check for new versions every hour",
+	val updateTestBuild: String = "Test build",
 	val backupImportTitle: String = "Import Backup",
 	val backupExportTitle: String = "Export Backup",
 	val backupImportDesc: String = "Select sections to restore:",
@@ -461,6 +464,10 @@ data class SysStrings(
 	val notifParams: String = "Params",
 	val notifChannelName: String = "TrueBlock Protection",
 	val notifChannelDesc: String = "Local VPN filtering status",
+	val notifUpdateChannelName: String = "App Updates",
+	val notifUpdateChannelDesc: String = "Notifications about new TrueBlock releases",
+	val notifUpdateTitle: String = "New version available",
+	val notifUpdateBody: String = "Tap to open Settings and update",
 	val tileOff: String = "Off",
 
 	// Toast / Status messages

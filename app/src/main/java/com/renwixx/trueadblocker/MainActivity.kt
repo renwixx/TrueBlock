@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +68,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.renwixx.trueadblocker.data.BackupSections
 import com.renwixx.trueadblocker.data.THEME_LIGHT
 import com.renwixx.trueadblocker.net.AdBlockVpnService
+import com.renwixx.trueadblocker.net.UpdateUiState
 import com.renwixx.trueadblocker.ui.ActivityScreen
 import com.renwixx.trueadblocker.ui.AdvancedScreen
 import com.renwixx.trueadblocker.ui.AdvancedSubScreen
@@ -86,6 +89,16 @@ private data class NavDestination(
 )
 
 class MainActivity : ComponentActivity() {
+	private val _pendingOpenTab = mutableStateOf<Int?>(null)
+
+	override fun onNewIntent(intent: Intent) {
+		super.onNewIntent(intent)
+		setIntent(intent)
+		val requested = intent.getIntExtra(EXTRA_OPEN_TAB, -1)
+		if (requested in 0..4)
+			_pendingOpenTab.value = requested
+	}
+
 	override fun onCreate(savedInstanceState: Bundle?) {
 		enableEdgeToEdge(
 			statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -93,14 +106,19 @@ class MainActivity : ComponentActivity() {
 		)
 		super.onCreate(savedInstanceState)
 
+		val initialTab = intent?.getIntExtra(EXTRA_OPEN_TAB, -1) ?: -1
+		if (initialTab in 0..4)
+			_pendingOpenTab.value = initialTab
+
 		setContent {
 			val vm: MainViewModel = viewModel()
 			val cfg by vm.config.collectAsState()
 			val vpn by vm.vpnState.collectAsState()
+			val updateState by vm.updateState.collectAsState()
 			val stagedImport by vm.stagedImport.collectAsState()
 			val scope = rememberCoroutineScope()
 
-			var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+			var selectedTab by rememberSaveable { mutableIntStateOf(if (initialTab in 0..4) initialTab else 0) }
 			var advancedSub by rememberSaveable { mutableStateOf(AdvancedSubScreen.HUB) }
 			val navHistory = remember { mutableStateListOf<NavDestination>() }
 			var isBackTransition by remember { mutableStateOf(false) }
@@ -137,6 +155,14 @@ class MainActivity : ComponentActivity() {
 
 			BackHandler(enabled = navHistory.isNotEmpty() || (selectedTab == 3 && advancedSub != AdvancedSubScreen.HUB)) {
 				navigateBack()
+			}
+
+			val pendingTab = _pendingOpenTab.value
+			LaunchedEffect(pendingTab) {
+				if (pendingTab != null && pendingTab in 0..4) {
+					navigateTo(pendingTab)
+					_pendingOpenTab.value = null
+				}
 			}
 
 			LaunchedEffect(vm) {
@@ -322,10 +348,19 @@ class MainActivity : ComponentActivity() {
 									label = { Text(strings.main.navAdvanced, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
+								val hasUpdateBadge = updateState is UpdateUiState.Available || updateState is UpdateUiState.ReadyToInstall
 								NavigationBarItem(
 									selected = selectedTab == 4,
 									onClick = { navigateTo(4) },
-									icon = { Icon(Icons.Default.Settings, contentDescription = strings.main.navSettings) },
+									icon = {
+										if (hasUpdateBadge) {
+											BadgedBox(badge = { Badge(containerColor = accent) }) {
+												Icon(Icons.Default.Settings, contentDescription = strings.main.navSettings)
+											}
+										} else {
+											Icon(Icons.Default.Settings, contentDescription = strings.main.navSettings)
+										}
+									},
 									label = { Text(strings.main.navSettings, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
@@ -456,5 +491,9 @@ class MainActivity : ComponentActivity() {
 
 		return uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.ifBlank { "Local_Blocklist" }
 			?: "Local_Blocklist"
+	}
+
+	companion object {
+		const val EXTRA_OPEN_TAB = "extra_open_tab"
 	}
 }

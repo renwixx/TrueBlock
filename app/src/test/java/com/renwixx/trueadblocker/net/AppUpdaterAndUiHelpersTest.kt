@@ -4,9 +4,16 @@ import com.renwixx.trueadblocker.ui.formatRelativeTime
 import com.renwixx.trueadblocker.ui.shortenUrlForDisplay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class AppUpdaterAndUiHelpersTest {
 	@Test
 	fun appUpdaterIsRemoteNewerCoversVersionCodesAndCommits() {
@@ -18,6 +25,70 @@ class AppUpdaterAndUiHelpersTest {
 		assertFalse(AppUpdater.isRemoteNewer(104, "abc1234", 104, "local"))
 		assertFalse(AppUpdater.isRemoteNewer(104, "", 104, "def5678"))
 		assertFalse(AppUpdater.isRemoteNewer(104, "abc1234", 104, ""))
+	}
+
+	@Test
+	fun parseManifestParsesAlertFlagAndValidatesHttpsUrl() {
+		val alertJson = """
+			{
+			  "versionCode": 210,
+			  "versionName": "1.4.0",
+			  "commit": "abc1234",
+			  "notes": "Stable release",
+			  "apkUrl": "https://github.com/renwixx/TrueBlock/releases/download/v1.4.0/TrueBlock-v1.4.0.apk",
+			  "sha256": "DEADBEEF",
+			  "alert": true
+			}
+		""".trimIndent()
+		val parsedAlert = AppUpdater.parseManifest(alertJson)
+		assertNotNull(parsedAlert)
+		assertEquals(210, parsedAlert!!.versionCode)
+		assertEquals("1.4.0", parsedAlert.versionName)
+		assertEquals("deadbeef", parsedAlert.sha256)
+		assertTrue(parsedAlert.isAlert)
+		assertEquals("210:abc1234", parsedAlert.identityKey())
+
+		val testJson = """
+			{
+			  "versionCode": 211,
+			  "versionName": "1.4.0-b211",
+			  "commit": "def5678",
+			  "apkUrl": "https://github.com/renwixx/TrueBlock/releases/download/latest-build/TrueBlock-latest.apk"
+			}
+		""".trimIndent()
+		val parsedTest = AppUpdater.parseManifest(testJson)
+		assertNotNull(parsedTest)
+		assertFalse(parsedTest!!.isAlert)
+
+		val httpJson = """{"versionCode": 212, "apkUrl": "http://example.com/a.apk", "alert": true}"""
+		assertNull(AppUpdater.parseManifest(httpJson))
+		assertNull(AppUpdater.parseManifest("not-json"))
+	}
+
+	@Test
+	fun pickBestUpdatePrefersHigherVersionAndAlertTieBreak() {
+		val rollingOld = UpdateInfo(150, "1.3.0-b150", "aaa1111", "", "https://example.com/r.apk", "", isAlert = false)
+		val stableNew = UpdateInfo(160, "1.4.0", "bbb2222", "", "https://example.com/s.apk", "", isAlert = true)
+		assertEquals(stableNew, AppUpdater.pickBestUpdate(rollingOld, stableNew, 140, "0000000"))
+
+		val rollingSame = UpdateInfo(160, "1.4.0-b160", "ccc3333", "", "https://example.com/r.apk", "", isAlert = false)
+		assertEquals(stableNew, AppUpdater.pickBestUpdate(rollingSame, stableNew, 140, "0000000"))
+
+		val rollingNewer = UpdateInfo(161, "1.4.0-b161", "ddd4444", "", "https://example.com/r.apk", "", isAlert = false)
+		assertEquals(rollingNewer, AppUpdater.pickBestUpdate(rollingNewer, stableNew, 140, "0000000"))
+
+		assertNull(AppUpdater.pickBestUpdate(rollingOld, stableNew, 170, "eee5555"))
+	}
+
+	@Test
+	fun shouldNotifyUpdateDeduplicatesAndRespectsAlertFlag() {
+		val testBuild = UpdateInfo(200, "1.4.0-b200", "aaa1111", "", "https://example.com/a.apk", "", isAlert = false)
+		val alertBuild = UpdateInfo(200, "1.4.0", "bbb2222", "", "https://example.com/b.apk", "", isAlert = true)
+
+		assertFalse(AppUpdater.shouldNotifyUpdate(testBuild, ""))
+		assertTrue(AppUpdater.shouldNotifyUpdate(alertBuild, ""))
+		assertFalse(AppUpdater.shouldNotifyUpdate(alertBuild, alertBuild.identityKey()))
+		assertTrue(AppUpdater.shouldNotifyUpdate(alertBuild, "199:oldsha"))
 	}
 
 	@Test

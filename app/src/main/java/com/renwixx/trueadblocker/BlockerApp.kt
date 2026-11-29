@@ -8,7 +8,10 @@ import com.renwixx.trueadblocker.data.AppPrefs
 import com.renwixx.trueadblocker.data.TrafficPipeline
 import com.renwixx.trueadblocker.engine.RuleEngine
 import com.renwixx.trueadblocker.net.AdBlockVpnService
+import com.renwixx.trueadblocker.net.AppUpdater
 import com.renwixx.trueadblocker.net.CertAuthority
+import com.renwixx.trueadblocker.net.UpdateUiState
+import com.renwixx.trueadblocker.ui.i18n.TranslationManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -55,10 +58,17 @@ class BlockerApp : Application() {
 		}
 
 		_appScope.launch {
+			delay(5_000L)
+			maybeCheckAppUpdate()
 			while (isActive) {
 				delay(60_000L)
 				val cfg = prefs.state.value
-				if (engine.stats.value.isSyncing || !hasValidatedInternet())
+				if (!hasValidatedInternet())
+					continue
+
+				maybeCheckAppUpdate()
+
+				if (engine.stats.value.isSyncing)
 					continue
 				if (!engine.areAllEnabledCached()) {
 					val isSeeded = engine.syncAllEnabled(isForce = false)
@@ -75,6 +85,39 @@ class BlockerApp : Application() {
 					if (isCompleted)
 						prefs.update { it.copy(lastAutoSyncMs = System.currentTimeMillis()) }
 				}
+			}
+		}
+	}
+
+	private fun maybeCheckAppUpdate() {
+		val cfg = prefs.state.value
+		if (!cfg.isAutoCheckUpdates || !hasValidatedInternet())
+			return
+		val now = System.currentTimeMillis()
+		if (now - cfg.lastUpdateCheckMs < AppUpdater.AUTO_CHECK_INTERVAL_MS)
+			return
+		val cur = AppUpdater.state.value
+		if (cur is UpdateUiState.Checking || cur is UpdateUiState.Downloading)
+			return
+
+		AppUpdater.checkForUpdate().onSuccess { info ->
+			prefs.update { it.copy(lastUpdateCheckMs = System.currentTimeMillis()) }
+			if (info != null) {
+				val existing = AppUpdater.state.value
+				val isSameReady = existing is UpdateUiState.ReadyToInstall &&
+					existing.info.identityKey() == info.identityKey() &&
+					existing.file.exists()
+				if (!isSameReady)
+					AppUpdater.updateState(UpdateUiState.Available(info))
+
+				val latestCfg = prefs.state.value
+				if (AppUpdater.shouldNotifyUpdate(info, latestCfg.lastNotifiedUpdateKey)) {
+					val strings = TranslationManager.resolve(latestCfg.languageCode)
+					if (AppUpdater.showUpdateNotification(this, info, strings))
+						prefs.update { it.copy(lastNotifiedUpdateKey = info.identityKey()) }
+				}
+			} else if (AppUpdater.state.value !is UpdateUiState.ReadyToInstall) {
+				AppUpdater.updateState(UpdateUiState.UpToDate)
 			}
 		}
 	}
