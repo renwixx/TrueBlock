@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -65,14 +66,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -216,17 +214,18 @@ fun AnalyticsScreen(
 							text = chartFilterLabel,
 							fontSize = 11.sp,
 							maxLines = 1,
+							softWrap = false,
 							overflow = TextOverflow.Ellipsis,
-							modifier = Modifier.width(84.dp),
+							modifier = Modifier.widthIn(max = 136.dp),
 						)
 					},
 				)
 			},
 		) {
-			HourlyDualLineChart(
+			HourlyStackedBarChart(
 				buckets = hourly,
-				totalColor = accent,
-				filteredColor = ShieldRed,
+				blockedColor = ShieldRed,
+				allowedColor = accent,
 				fmt = fmt,
 			)
 		}
@@ -420,8 +419,18 @@ private fun SectionContainer(
 			.padding(14.dp),
 	) {
 		Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-			Text(title, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, modifier = Modifier.weight(1f))
-			trailing?.invoke()
+			Text(
+				text = title,
+				fontWeight = FontWeight.Bold,
+				fontSize = 14.5.sp,
+				maxLines = 2,
+				overflow = TextOverflow.Ellipsis,
+				modifier = Modifier.weight(1f),
+			)
+			if (trailing != null) {
+				Spacer(Modifier.width(8.dp))
+				trailing.invoke()
+			}
 		}
 		Spacer(Modifier.height(8.dp))
 		content()
@@ -429,10 +438,10 @@ private fun SectionContainer(
 }
 
 @Composable
-private fun HourlyDualLineChart(
+private fun HourlyStackedBarChart(
 	buckets: List<HourlyBucket>,
-	totalColor: Color,
-	filteredColor: Color,
+	blockedColor: Color,
+	allowedColor: Color,
 	fmt: NumberFormat,
 ) {
 	val s = tr()
@@ -446,9 +455,8 @@ private fun HourlyDualLineChart(
 		}
 	}
 	val peak = series.maxOfOrNull { it.blockedCount + it.allowedCount }?.coerceAtLeast(1L) ?: 1L
-	val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-	val surfaceColor = MaterialTheme.colorScheme.surface
-	val guideColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+	val emptyBarColor = MaterialTheme.colorScheme.outline
+	val highlightSlotColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
 
 	var selectedIdx by remember(startHour) { mutableStateOf<Int?>(null) }
 
@@ -464,13 +472,13 @@ private fun HourlyDualLineChart(
 			modifier = Modifier.fillMaxWidth(),
 		) {
 			Row(verticalAlignment = Alignment.CenterVertically) {
-				Box(Modifier.size(9.dp).clip(RoundedCornerShape(5.dp)).background(totalColor))
-				Spacer(Modifier.width(5.dp))
-				Text(s.chartTotalLine, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-				Spacer(Modifier.width(12.dp))
-				Box(Modifier.size(9.dp).clip(RoundedCornerShape(5.dp)).background(filteredColor))
+				Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(blockedColor))
 				Spacer(Modifier.width(5.dp))
 				Text(s.chartFilteredLine, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				Spacer(Modifier.width(12.dp))
+				Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(allowedColor))
+				Spacer(Modifier.width(5.dp))
+				Text(s.chartAllowedLine, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 			}
 			Text(
 				"${s.chartPeakPerHr}: ${fmt.format(peak)} ${s.chartPerHrSuffix}",
@@ -503,14 +511,14 @@ private fun HourlyDualLineChart(
 					text = "${s.chartTotalLine}: ${fmt.format(selTot)}",
 					fontSize = 11.5.sp,
 					fontWeight = FontWeight.SemiBold,
-					color = totalColor,
+					color = allowedColor,
 				)
 				Spacer(Modifier.width(10.dp))
 				Text(
 					text = "${s.chartFilteredLine}: ${fmt.format(sel.blockedCount)} (%.0f%%)".format(Locale.US, selPct),
 					fontSize = 11.5.sp,
 					fontWeight = FontWeight.SemiBold,
-					color = filteredColor,
+					color = blockedColor,
 					modifier = Modifier.weight(1f),
 					maxLines = 1,
 					overflow = TextOverflow.Ellipsis,
@@ -537,13 +545,11 @@ private fun HourlyDualLineChart(
 		Canvas(
 			modifier = Modifier
 				.fillMaxWidth()
-				.height(152.dp)
+				.height(140.dp)
 				.pointerInput(series) {
-					val padX = 10.dp.toPx()
 					fun xToIndex(x: Float): Int {
-						val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
-						val stepX = usableW / (series.size - 1).coerceAtLeast(1).toFloat()
-						return ((x - padX) / stepX).roundToInt().coerceIn(0, series.lastIndex)
+						val slotW = (size.width / series.size.toFloat()).coerceAtLeast(1f)
+						return (x / slotW).toInt().coerceIn(0, series.lastIndex)
 					}
 					detectTapGestures { offset ->
 						val idx = xToIndex(offset.x)
@@ -551,11 +557,9 @@ private fun HourlyDualLineChart(
 					}
 				}
 				.pointerInput(series) {
-					val padX = 10.dp.toPx()
 					fun xToIndex(x: Float): Int {
-						val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
-						val stepX = usableW / (series.size - 1).coerceAtLeast(1).toFloat()
-						return ((x - padX) / stepX).roundToInt().coerceIn(0, series.lastIndex)
+						val slotW = (size.width / series.size.toFloat()).coerceAtLeast(1f)
+						return (x / slotW).toInt().coerceIn(0, series.lastIndex)
 					}
 					detectHorizontalDragGestures { change, _ ->
 						change.consume()
@@ -564,98 +568,57 @@ private fun HourlyDualLineChart(
 				},
 		) {
 			val count = series.size
-			val padX = 10.dp.toPx()
-			val padTop = 10.dp.toPx()
-			val padBottom = 8.dp.toPx()
-			val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
-			val usableH = (size.height - padTop - padBottom).coerceAtLeast(1f)
-			val baseY = size.height - padBottom
-			val stepX = usableW / (count - 1).coerceAtLeast(1).toFloat()
-
-			// Horizontal dashed grid lines (0%, 50%, 100%)
-			val dashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
-			for (frac in listOf(0f, 0.5f, 1f)) {
-				val gy = baseY - usableH * frac
-				drawLine(
-					color = gridColor,
-					start = Offset(padX, gy),
-					end = Offset(size.width - padX, gy),
-					strokeWidth = 1.dp.toPx(),
-					pathEffect = if (frac == 0f) null else dashEffect,
-				)
-			}
-
-			val totalPts = ArrayList<Offset>(count)
-			val filteredPts = ArrayList<Offset>(count)
-			for (i in 0 until count) {
-				val b = series[i]
-				val x = padX + i * stepX
-				val tot = (b.blockedCount + b.allowedCount).toFloat()
-				val blk = b.blockedCount.toFloat()
-				val yTot = baseY - (tot / peak.toFloat()).coerceIn(0f, 1f) * usableH
-				val yBlk = baseY - (blk / peak.toFloat()).coerceIn(0f, 1f) * usableH
-				totalPts.add(Offset(x, yTot))
-				filteredPts.add(Offset(x, yBlk))
-			}
-
-			fun drawAreaAndLine(pts: List<Offset>, color: Color) {
-				if (pts.size < 2)
-					return
-				val areaPath = Path().apply {
-					moveTo(pts.first().x, baseY)
-					for (p in pts)
-						lineTo(p.x, p.y)
-					lineTo(pts.last().x, baseY)
-					close()
-				}
-				drawPath(path = areaPath, color = color.copy(alpha = 0.12f))
-
-				val linePath = Path().apply {
-					moveTo(pts.first().x, pts.first().y)
-					for (i in 1 until pts.size)
-						lineTo(pts[i].x, pts[i].y)
-				}
-				drawPath(
-					path = linePath,
-					color = color,
-					style = Stroke(
-						width = 2.2.dp.toPx(),
-						cap = StrokeCap.Round,
-						join = StrokeJoin.Round,
-					),
-				)
-			}
-
-			drawAreaAndLine(totalPts, totalColor)
-			drawAreaAndLine(filteredPts, filteredColor)
-
-			// Vertical selection guide
+			val slotW = size.width / count.toFloat()
+			val barW = (slotW * 0.68f).coerceAtLeast(3f)
+			val padX = (slotW - barW) / 2f
+			val maxH = size.height
 			val curSel = selectedIdx
-			if (curSel != null && curSel in 0 until count) {
-				val gx = totalPts[curSel].x
-				drawLine(
-					color = guideColor,
-					start = Offset(gx, padTop),
-					end = Offset(gx, baseY),
-					strokeWidth = 1.2.dp.toPx(),
-					pathEffect = dashEffect,
-				)
-			}
 
-			// Dots at every hourly point
-			val dotRadius = 2.8.dp.toPx()
-			val selOuterR = 5.5.dp.toPx()
-			val selInnerR = 3.0.dp.toPx()
 			for (i in 0 until count) {
-				val isSel = i == curSel
-				if (isSel) {
-					drawCircle(color = totalColor, radius = selOuterR, center = totalPts[i])
-					drawCircle(color = surfaceColor, radius = selInnerR, center = totalPts[i])
-					drawCircle(color = filteredColor, radius = selOuterR, center = filteredPts[i])
-					drawCircle(color = surfaceColor, radius = selInnerR, center = filteredPts[i])
-				} else {
-					drawCircle(color = totalColor, radius = dotRadius, center = totalPts[i])
-					drawCircle(color = filteredColor, radius = dotRadius, center = filteredPts[i])
+				val isSelected = curSel == i
+				val alphaScale = if (curSel == null || isSelected) 1f else 0.42f
+				val slotX = i * slotW
+				if (isSelected) {
+					drawRoundRect(
+						color = highlightSlotColor,
+						topLeft = Offset(slotX, 0f),
+						size = Size(slotW, maxH),
+						cornerRadius = CornerRadius(4f, 4f),
+					)
+				}
+
+				val b = series[i]
+				val tot = b.blockedCount + b.allowedCount
+				val x = slotX + padX
+				if (tot <= 0L) {
+					drawRoundRect(
+						color = emptyBarColor.copy(alpha = alphaScale),
+						topLeft = Offset(x, maxH - 3f),
+						size = Size(barW, 3f),
+						cornerRadius = CornerRadius(2f, 2f),
+					)
+					continue
+				}
+
+				val totalBarH = ((tot.toFloat() / peak.toFloat()) * (maxH - 6f)).coerceAtLeast(4f)
+				val blockedH = (b.blockedCount.toFloat() / tot.toFloat()) * totalBarH
+				val allowedH = totalBarH - blockedH
+
+				if (allowedH > 0.5f) {
+					drawRoundRect(
+						color = allowedColor.copy(alpha = 0.78f * alphaScale),
+						topLeft = Offset(x, maxH - totalBarH),
+						size = Size(barW, allowedH),
+						cornerRadius = CornerRadius(3f, 3f),
+					)
+				}
+				if (blockedH > 0.5f) {
+					drawRoundRect(
+						color = blockedColor.copy(alpha = alphaScale),
+						topLeft = Offset(x, maxH - blockedH),
+						size = Size(barW, blockedH),
+						cornerRadius = CornerRadius(3f, 3f),
+					)
 				}
 			}
 		}
@@ -840,6 +803,7 @@ fun ProxiesSubView(
 		vm.loadInstalledAppsIfNeeded()
 	}
 
+	val s = tr()
 	val cfg by vm.config.collectAsState()
 	val apps by vm.installedApps.collectAsState()
 	val installedSet by vm.installedPkgSet.collectAsState()
@@ -851,7 +815,7 @@ fun ProxiesSubView(
 
 	Column(modifier = Modifier.fillMaxSize()) {
 		ScreenHeader(
-			title = "Per-App Proxies",
+			title = s.advProxies,
 			onBack = onBack,
 		) {
 			Button(
@@ -860,12 +824,12 @@ fun ProxiesSubView(
 			) {
 				Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
 				Spacer(Modifier.width(4.dp))
-				Text("Add Proxy", fontSize = 12.5.sp, maxLines = 1, softWrap = false)
+				Text(s.proxiesAdd, fontSize = 12.5.sp, maxLines = 1, softWrap = false)
 			}
 		}
 
 		Text(
-			text = "Route all device traffic or selected apps (WhatsApp, Telegram, games, browsers) via SOCKS5 (TCP + UDP ASSOCIATE + Remote DNS) or HTTP CONNECT (TCP + Remote DNS), with automatic UDP/IPv6 leak protection.",
+			text = s.proxiesDesc,
 			fontSize = 12.sp,
 			color = MaterialTheme.colorScheme.onSurfaceVariant,
 			modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
@@ -877,7 +841,7 @@ fun ProxiesSubView(
 				modifier = Modifier.fillMaxSize().padding(32.dp),
 			) {
 				Text(
-					text = "No upstream proxies configured yet.\nTap '+ Add Proxy' to create a SOCKS5 or HTTP proxy profile.",
+					text = s.proxiesEmpty,
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
 					fontSize = 14.sp,
 				)
@@ -890,7 +854,7 @@ fun ProxiesSubView(
 			) {
 				items(cfg.proxies, key = { it.id }) { p ->
 					val matchedInstalledCount = if (installedSet.isEmpty()) p.appPackages.size else p.appPackages.count { installedSet.contains(it) }
-					val scopeLabel = if (p.isAllApps) "All non-bypassed apps" else "$matchedInstalledCount selected app(s)"
+					val scopeLabel = if (p.isAllApps) s.proxiesAllApps else "$matchedInstalledCount ${s.proxiesSelectedApps}"
 					val isTestingThis = testingId == p.id
 
 					Column(
@@ -930,11 +894,12 @@ fun ProxiesSubView(
 									color = MaterialTheme.colorScheme.onSurfaceVariant,
 								)
 								Text(
-									text = "$scopeLabel • Hosts: ${p.hostFilter} • Ports: ${p.portFilter}",
+									text = "$scopeLabel • ${s.proxiesHosts}: ${p.hostFilter} • ${s.proxiesPorts}: ${p.portFilter}",
 									fontSize = 11.5.sp,
 									color = MaterialTheme.colorScheme.onSurfaceVariant,
 								)
 							}
+							Spacer(Modifier.width(10.dp))
 							Switch(
 								checked = p.isEnabled,
 								onCheckedChange = { vm.toggleProxyProfileEnabled(p.id) },
@@ -953,17 +918,17 @@ fun ProxiesSubView(
 									Icon(Icons.Default.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
 								}
 								Spacer(Modifier.width(6.dp))
-								Text("Test", fontSize = 12.sp, maxLines = 1)
+								Text(s.btnTest, fontSize = 12.sp, maxLines = 1, softWrap = false)
 							}
 							OutlinedButton(onClick = { editingProfile = p }) {
 								Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
 								Spacer(Modifier.width(6.dp))
-								Text("Edit", fontSize = 12.sp, maxLines = 1)
+								Text(s.btnEdit, fontSize = 12.sp, maxLines = 1, softWrap = false)
 							}
 							OutlinedButton(onClick = { vm.deleteProxyProfile(p.id) }) {
 								Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = ShieldRed, modifier = Modifier.size(16.dp))
 								Spacer(Modifier.width(4.dp))
-								Text("Delete", fontSize = 12.sp, color = ShieldRed, maxLines = 1)
+								Text(s.btnDelete, fontSize = 12.sp, color = ShieldRed, maxLines = 1, softWrap = false)
 							}
 						}
 					}

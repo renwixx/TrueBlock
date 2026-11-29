@@ -98,7 +98,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.renwixx.trueadblocker.ui.i18n.LanguageGroup
 import com.renwixx.trueadblocker.ui.i18n.TranslationManager
 import com.renwixx.trueadblocker.ui.i18n.tr
 import androidx.lifecycle.Lifecycle
@@ -225,8 +224,9 @@ private fun AdvancedHubView(
 	val installedSet by vm.installedPkgSet.collectAsState()
 	val accent = MaterialTheme.colorScheme.primary
 
+	val s = tr()
 	val activeLists = lists.count { it.isEnabled }
-	val autoText = if (cfg.isAutoUpdateLists) "Auto-sync every ${cfg.autoUpdateIntervalHours}h" else "Auto-sync off"
+	val autoText = if (cfg.isAutoUpdateLists) "${s.advAutoSyncEvery} ${cfg.autoUpdateIntervalHours}h" else s.advAutoSyncOff
 
 	val bypassedCnt = remember(cfg.bypassedApps, installedSet) {
 		if (installedSet.isEmpty()) cfg.bypassedApps.size else cfg.bypassedApps.count { installedSet.contains(it) }
@@ -240,7 +240,6 @@ private fun AdvancedHubView(
 	}
 	val enabledProxies = cfg.proxies.count { it.isEnabled }
 
-	val s = tr()
 	Column(modifier = Modifier.fillMaxSize()) {
 		ScreenHeader(title = s.advancedTitle)
 		Column(
@@ -254,7 +253,7 @@ private fun AdvancedHubView(
 			icon = Icons.Default.Edit,
 			accent = accent,
 			title = s.advCustomRules,
-			subtitle = "${rulesSummary.first} ${s.blockedLabel} • ${rulesSummary.second} ${s.kpiAllowed} — Exact / Wildcard / Regex / Routes",
+			subtitle = "${rulesSummary.first} ${s.blockedLabel} • ${rulesSummary.second} ${s.kpiAllowed} — Exact / Wildcard / Regex",
 			onClick = { onSelect(AdvancedSubScreen.CUSTOM_RULES) },
 		)
 		HubCardRow(
@@ -269,9 +268,9 @@ private fun AdvancedHubView(
 			accent = accent,
 			title = s.advHttpsFiltering,
 			subtitle = when {
-				cfg.isHttpsFiltering && ca.isInstalledInSystem -> "Active & Trusted by Chrome — filtering HTTPS routes ($httpsCnt apps)"
-				cfg.isHttpsFiltering && ca.isReady -> "CA generated — install .crt in Android Settings"
-				else -> "Configure Root CA for path rules (xxx.com/ad vs xxx.com/content)"
+				cfg.isHttpsFiltering && ca.isInstalledInSystem -> "${s.advHttpsActiveShort} ($httpsCnt ${s.appsCountUnit})"
+				cfg.isHttpsFiltering && ca.isReady -> s.advHttpsInstallShort
+				else -> s.advHttpsConfigShort
 			},
 			onClick = { onSelect(AdvancedSubScreen.HTTPS_SETUP) },
 		)
@@ -286,14 +285,14 @@ private fun AdvancedHubView(
 			icon = Icons.Default.Apps,
 			accent = accent,
 			title = s.advAppsPolicy,
-			subtitle = "$bypassedCnt bypassed • $httpsCnt HTTPS • $fwCnt ${s.firewallOn}",
+			subtitle = "$bypassedCnt ${s.advBypassed} • $httpsCnt HTTPS • $fwCnt ${s.firewallOn}",
 			onClick = { onSelect(AdvancedSubScreen.APPS) },
 		)
 		HubCardRow(
 			icon = Icons.Default.Wifi,
 			accent = accent,
 			title = s.advNetworksDns,
-			subtitle = "Upstream DNS / DoH & Wi-Fi / Mobile",
+			subtitle = s.advNetworksSub,
 			onClick = { onSelect(AdvancedSubScreen.NETWORKS) },
 		)
 		HubCardRow(
@@ -1881,7 +1880,7 @@ fun SettingsScreen(
 			)
 			Spacer(Modifier.height(6.dp))
 			Text(
-				text = "Loaded in RAM: ${stats.totalDomainRules} domains • ${stats.totalRouteRules} routes • ${stats.totalCosmeticRules} CSS • ${stats.totalRemoveParamRules} param rules",
+				text = "${s.aboutLoadedRam}: ${stats.totalDomainRules} ${s.homeDomains} • ${stats.totalRouteRules} ${s.homeRoutes} • ${stats.totalCosmeticRules} CSS • ${stats.totalRemoveParamRules} param",
 				fontSize = 12.sp,
 				color = accent,
 			)
@@ -1938,10 +1937,10 @@ fun SettingsScreen(
 						OutlinedButton(onClick = { vm.checkForUpdates(isSilent = false) }) {
 							Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
 							Spacer(Modifier.width(6.dp))
-							Text("Check for Updates")
+							Text(s.checkUpdates)
 						}
 						if (u is UpdateUiState.UpToDate) {
-							Text("Up to date", fontSize = 12.sp, color = ShieldGreen)
+							Text(s.upToDate, fontSize = 12.sp, color = ShieldGreen)
 						} else if (u is UpdateUiState.Error) {
 							Text(u.message, fontSize = 11.5.sp, color = ShieldRed, maxLines = 1, overflow = TextOverflow.Ellipsis)
 						}
@@ -2000,10 +1999,6 @@ private fun LanguagePickerDialog(
 		}
 	}
 
-	val sysItems = remember(filtered) { filtered.filter { it.group == LanguageGroup.SYSTEM } }
-	val cisItems = remember(filtered) { filtered.filter { it.group == LanguageGroup.CIS } }
-	val worldItems = remember(filtered) { filtered.filter { it.group == LanguageGroup.WORLD } }
-
 	Dialog(
 		onDismissRequest = onDismiss,
 		properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -2028,96 +2023,36 @@ private fun LanguagePickerDialog(
 				)
 				Spacer(Modifier.height(8.dp))
 				LazyColumn(modifier = Modifier.height(380.dp)) {
-					if (sysItems.isNotEmpty()) {
-						items(sysItems, key = { it.code }) { opt ->
-							val isSel = selectedCode.equals(opt.code, ignoreCase = true) || selectedCode.isBlank()
-							Row(
-								verticalAlignment = Alignment.CenterVertically,
-								modifier = Modifier
-									.fillMaxWidth()
-									.clip(RoundedCornerShape(8.dp))
-									.clickable { onSelect(opt.code) }
-									.padding(vertical = 10.dp, horizontal = 8.dp),
-							) {
+					items(filtered, key = { it.code }) { opt ->
+						val isSel = if (opt.isSystem) {
+							selectedCode.equals(opt.code, ignoreCase = true) || selectedCode.isBlank()
+						} else {
+							selectedCode.equals(opt.code, ignoreCase = true)
+						}
+						Row(
+							verticalAlignment = Alignment.CenterVertically,
+							modifier = Modifier
+								.fillMaxWidth()
+								.clip(RoundedCornerShape(8.dp))
+								.clickable { onSelect(opt.code) }
+								.padding(vertical = 10.dp, horizontal = 8.dp),
+						) {
+							Column(modifier = Modifier.weight(1f)) {
 								Text(
-									text = TranslationManager.displayNameFor(opt.code, s),
+									text = if (opt.isSystem) TranslationManager.displayNameFor(opt.code, s) else opt.nativeName,
+									fontSize = 14.sp,
 									fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
 									color = if (isSel) accent else MaterialTheme.colorScheme.onSurface,
-									modifier = Modifier.weight(1f),
 								)
-								if (isSel)
-									Icon(Icons.Default.Check, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-							}
-						}
-					}
-
-					if (cisItems.isNotEmpty()) {
-						item {
-							Text(
-								text = s.languageGroupCis,
-								fontSize = 11.5.sp,
-								fontWeight = FontWeight.SemiBold,
-								color = accent,
-								modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 8.dp),
-							)
-						}
-						items(cisItems, key = { it.code }) { opt ->
-							val isSel = selectedCode.equals(opt.code, ignoreCase = true)
-							Row(
-								verticalAlignment = Alignment.CenterVertically,
-								modifier = Modifier
-									.fillMaxWidth()
-									.clip(RoundedCornerShape(8.dp))
-									.clickable { onSelect(opt.code) }
-									.padding(vertical = 9.dp, horizontal = 8.dp),
-							) {
-								Column(modifier = Modifier.weight(1f)) {
-									Text(
-										text = opt.nativeName,
-										fontSize = 14.sp,
-										fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-										color = if (isSel) accent else MaterialTheme.colorScheme.onSurface,
-									)
+								if (!opt.isSystem) {
 									Text(opt.englishName, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 								}
-								if (isSel)
-									Icon(Icons.Default.Check, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
 							}
+							if (isSel)
+								Icon(Icons.Default.Check, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
 						}
-					}
-
-					if (worldItems.isNotEmpty()) {
-						item {
-							Text(
-								text = s.languageGroupWorld,
-								fontSize = 11.5.sp,
-								fontWeight = FontWeight.SemiBold,
-								color = accent,
-								modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 8.dp),
-							)
-						}
-						items(worldItems, key = { it.code }) { opt ->
-							val isSel = selectedCode.equals(opt.code, ignoreCase = true)
-							Row(
-								verticalAlignment = Alignment.CenterVertically,
-								modifier = Modifier
-									.fillMaxWidth()
-									.clip(RoundedCornerShape(8.dp))
-									.clickable { onSelect(opt.code) }
-									.padding(vertical = 9.dp, horizontal = 8.dp),
-							) {
-								Column(modifier = Modifier.weight(1f)) {
-									Text(
-										text = opt.nativeName,
-										fontSize = 14.sp,
-										fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-										color = if (isSel) accent else MaterialTheme.colorScheme.onSurface,
-									)
-									Text(opt.englishName, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-								}
-								if (isSel)
-									Icon(Icons.Default.Check, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-							}
+						if (opt.isSystem) {
+							HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
 						}
 					}
 				}

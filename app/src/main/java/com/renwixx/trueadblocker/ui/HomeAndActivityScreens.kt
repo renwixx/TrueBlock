@@ -336,17 +336,19 @@ fun HomeScreen(
 
 		Text(
 			text = buildAnnotatedString {
-				append("Blocked ")
+				append("${s.homeBlockedPrefix} ")
 				withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold)) {
 					append(formattedBlocked)
 				}
-				append(" out of ")
+				append(" ${s.homeOutOf} ")
 				withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
 					append(formattedTotal)
 				}
-				append(" requests")
+				append(" ${s.homeRequestsSuffix}")
 			},
 			fontSize = 15.sp,
+			maxLines = 1,
+			overflow = TextOverflow.Ellipsis,
 		)
 
 		Spacer(Modifier.height(3.dp))
@@ -357,7 +359,7 @@ fun HomeScreen(
 				withStyle(SpanStyle(color = ShieldGreen, fontWeight = FontWeight.Bold)) {
 					append(formattedParams)
 				}
-				append(" tracker parameters removed")
+				append(" ${s.homeParamsRemoved}")
 				if (totalCname > 0L) {
 					append(" • ")
 					withStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold)) {
@@ -368,6 +370,8 @@ fun HomeScreen(
 			},
 			fontSize = 12.5.sp,
 			color = MaterialTheme.colorScheme.onSurfaceVariant,
+			maxLines = 1,
+			overflow = TextOverflow.Ellipsis,
 		)
 
 		Spacer(Modifier.height(10.dp))
@@ -382,8 +386,8 @@ fun HomeScreen(
 			val routeFmt = remember(stats.totalRouteRules) {
 				NumberFormat.getIntegerInstance(Locale.US).format(stats.totalRouteRules)
 			}
-			StatPill(text = if (stats.isSyncing) "Syncing..." else "$domFmt domains")
-			StatPill(text = "$routeFmt routes")
+			StatPill(text = if (stats.isSyncing) s.homeSyncing else "$domFmt ${s.homeDomains}")
+			StatPill(text = "$routeFmt ${s.homeRoutes}")
 			if (vpn.isRunning)
 				StatPill(text = if (vpn.isL3CaptureActive) "${vpn.activeTransport} • L3" else vpn.activeTransport)
 		}
@@ -403,10 +407,12 @@ fun HomeScreen(
 							.padding(horizontal = 14.dp, vertical = 6.dp),
 					) {
 						Text(
-							text = "Protection Snoozed — Tap to Resume Now",
+							text = s.homeSnoozedBanner,
 							fontSize = 12.sp,
 							fontWeight = FontWeight.SemiBold,
 							color = ShieldRed,
+							maxLines = 1,
+							overflow = TextOverflow.Ellipsis,
 						)
 					}
 				} else {
@@ -414,7 +420,7 @@ fun HomeScreen(
 						verticalAlignment = Alignment.CenterVertically,
 						horizontalArrangement = Arrangement.spacedBy(8.dp),
 					) {
-						Text("Snooze:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+						Text("${s.snooze}:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 						for (mins in listOf(1, 5, 15)) {
 							Box(
 								modifier = Modifier
@@ -424,7 +430,7 @@ fun HomeScreen(
 									.clickable { vm.snoozeProtection(mins) }
 									.padding(horizontal = 11.dp, vertical = 4.dp),
 							) {
-								Text("${mins}m", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = accent)
+								Text("${mins}${s.minShort}", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = accent)
 							}
 						}
 					}
@@ -458,7 +464,7 @@ fun HomeScreen(
 							Spacer(Modifier.width(10.dp))
 							Column(modifier = Modifier.weight(1f)) {
 								Text(
-									text = "Update available: ${info.versionName}",
+									text = "${s.homeUpdateAvailable}: ${info.versionName}",
 									fontWeight = FontWeight.SemiBold,
 									fontSize = 13.5.sp,
 									maxLines = 1,
@@ -488,7 +494,7 @@ fun HomeScreen(
 									contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
 								) {
 									Text(
-										text = if (uState is UpdateUiState.ReadyToInstall) "Install" else "Update",
+										text = if (uState is UpdateUiState.ReadyToInstall) s.homeInstall else s.homeUpdate,
 										fontSize = 12.sp,
 										maxLines = 1,
 									)
@@ -536,18 +542,18 @@ fun HomeScreen(
 			Column(modifier = Modifier.weight(1f)) {
 				Text(
 					text = when {
-						isHttpsTrusted -> "HTTPS & Route Filtering Active"
-						cfg.isHttpsFiltering && ca.isReady -> "Install Root CA in Android Settings"
-						else -> "Configure HTTPS URL Route Filtering"
+						isHttpsTrusted -> s.homeHttpsActiveTitle
+						cfg.isHttpsFiltering && ca.isReady -> s.homeHttpsInstallTitle
+						else -> s.homeHttpsConfigureTitle
 					},
 					fontWeight = FontWeight.SemiBold,
 					fontSize = 14.sp,
 				)
 				Text(
 					text = when {
-						isHttpsTrusted -> "Trusted by Chrome • uBlock noop, CSS & WebSocket shield ($installedHttpsCount apps)"
-						cfg.isHttpsFiltering && ca.isReady -> "CA generated, tap here to save .crt & install in Android User Store"
-						else -> "Enable local Root CA to filter paths like xxx.com/ad in browsers"
+						isHttpsTrusted -> "${s.homeHttpsActiveSub} ($installedHttpsCount ${s.appsCountUnit})"
+						cfg.isHttpsFiltering && ca.isReady -> s.homeHttpsInstallSub
+						else -> s.homeHttpsConfigureSub
 					},
 					fontSize = 12.sp,
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -566,12 +572,15 @@ private fun StatPill(text: String) {
 			.clip(RoundedCornerShape(20.dp))
 			.background(MaterialTheme.colorScheme.surface)
 			.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
-			.padding(horizontal = 11.dp, vertical = 5.dp),
+			.padding(horizontal = 10.dp, vertical = 5.dp),
 	) {
 		Text(
 			text = text,
-			fontSize = 12.sp,
+			fontSize = 11.5.sp,
 			color = MaterialTheme.colorScheme.onSurfaceVariant,
+			maxLines = 1,
+			softWrap = false,
+			overflow = TextOverflow.Ellipsis,
 		)
 	}
 }
@@ -678,7 +687,7 @@ fun ActivityScreen(vm: MainViewModel) {
 				FilterChip(
 					selected = filter.isHttpsLiveStream,
 					onClick = { vm.updateActivityFilter { it.copy(isHttpsLiveStream = !it.isHttpsLiveStream) } },
-					label = { Text(if (filter.isHttpsLiveStream) "Live" else "Grouped", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
+					label = { Text(if (filter.isHttpsLiveStream) s.actLive else s.actGrouped, fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
 				)
 				Spacer(Modifier.width(2.dp))
 			}
@@ -688,7 +697,7 @@ fun ActivityScreen(vm: MainViewModel) {
 				if (!isSearchVisible && filter.query.isNotEmpty())
 					vm.updateActivityFilter { it.copy(query = "") }
 			}) {
-				Icon(Icons.Default.Search, contentDescription = "Search")
+				Icon(Icons.Default.Search, contentDescription = s.searchPlaceholder)
 			}
 
 			Box {
@@ -704,21 +713,21 @@ fun ActivityScreen(vm: MainViewModel) {
 					onDismissRequest = { isFilterMenuOpen = false },
 				) {
 					DropdownMenuItem(
-						text = { Text("All requests") },
+						text = { Text(s.actAllRequests) },
 						onClick = {
 							isFilterMenuOpen = false
 							vm.updateActivityFilter { it.copy(blockFilter = -1) }
 						},
 					)
 					DropdownMenuItem(
-						text = { Text("Blocked only") },
+						text = { Text(s.actBlockedOnly) },
 						onClick = {
 							isFilterMenuOpen = false
 							vm.updateActivityFilter { it.copy(blockFilter = 1) }
 						},
 					)
 					DropdownMenuItem(
-						text = { Text("Allowed only") },
+						text = { Text(s.actAllowedOnly) },
 						onClick = {
 							isFilterMenuOpen = false
 							vm.updateActivityFilter { it.copy(blockFilter = 0) }
@@ -728,7 +737,7 @@ fun ActivityScreen(vm: MainViewModel) {
 			}
 
 			IconButton(onClick = { vm.clearTrafficLogs() }) {
-				Icon(Icons.Default.DeleteOutline, contentDescription = "Clear logs")
+				Icon(Icons.Default.DeleteOutline, contentDescription = s.clearButton)
 			}
 		}
 
@@ -746,17 +755,17 @@ fun ActivityScreen(vm: MainViewModel) {
 			Tab(
 				selected = filter.viewMode == ACTIVITY_MODE_GROUPED,
 				onClick = { vm.updateActivityFilter { it.copy(viewMode = ACTIVITY_MODE_GROUPED, selectedHttpsDomain = "") } },
-				text = { Text("GROUPED", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) },
+				text = { Text(s.tabGrouped, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
 			)
 			Tab(
 				selected = filter.viewMode == ACTIVITY_MODE_HTTPS_URLS,
 				onClick = { vm.updateActivityFilter { it.copy(viewMode = ACTIVITY_MODE_HTTPS_URLS) } },
-				text = { Text("HTTPS URLS", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) },
+				text = { Text(s.tabHttpsUrls, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
 			)
 			Tab(
 				selected = filter.viewMode == ACTIVITY_MODE_LIVE_RAW,
 				onClick = { vm.updateActivityFilter { it.copy(viewMode = ACTIVITY_MODE_LIVE_RAW, selectedHttpsDomain = "") } },
-				text = { Text("LIVE RAW", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) },
+				text = { Text(s.tabLiveRaw, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
 			)
 		}
 
@@ -764,12 +773,12 @@ fun ActivityScreen(vm: MainViewModel) {
 			OutlinedTextField(
 				value = filter.query,
 				onValueChange = { q -> vm.updateActivityFilter { it.copy(query = q) } },
-				placeholder = { Text("Filter domain, full HTTPS URL, or package...") },
+				placeholder = { Text(s.actSearchHint) },
 				singleLine = true,
 				trailingIcon = {
 					if (filter.query.isNotEmpty()) {
 						IconButton(onClick = { vm.updateActivityFilter { it.copy(query = "") } }) {
-							Icon(Icons.Default.Close, contentDescription = "Clear")
+							Icon(Icons.Default.Close, contentDescription = s.clearButton)
 						}
 					}
 				},
@@ -787,9 +796,9 @@ fun ActivityScreen(vm: MainViewModel) {
 				.horizontalScroll(rememberScrollState())
 				.padding(horizontal = 14.dp, vertical = 4.dp),
 		) {
-			val activeAppLabel = remember(filter.appPkgFilter, labelRev) {
+			val activeAppLabel = remember(filter.appPkgFilter, labelRev, s.allApps) {
 				if (filter.appPkgFilter.isEmpty()) {
-					"All Apps"
+					s.allApps
 				} else {
 					vm.appLabelFast(filter.appPkgFilter).substringBefore(" (")
 				}
@@ -802,7 +811,7 @@ fun ActivityScreen(vm: MainViewModel) {
 					{
 						Icon(
 							Icons.Default.Close,
-							contentDescription = "Clear app filter",
+							contentDescription = s.clearButton,
 							modifier = Modifier
 								.size(16.dp)
 								.clickable { vm.updateActivityFilter { it.copy(appPkgFilter = "") } },
@@ -818,12 +827,12 @@ fun ActivityScreen(vm: MainViewModel) {
 				FilterChip(
 					selected = !filter.isTopSort,
 					onClick = { vm.updateActivityFilter { it.copy(isTopSort = false) } },
-					label = { Text("Recent", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
+					label = { Text(s.actRecent, fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
 				)
 				FilterChip(
 					selected = filter.isTopSort,
 					onClick = { vm.updateActivityFilter { it.copy(isTopSort = true) } },
-					label = { Text("Top Hits", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
+					label = { Text(s.actTopHits, fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
 				)
 			}
 
@@ -831,7 +840,7 @@ fun ActivityScreen(vm: MainViewModel) {
 				FilterChip(
 					selected = filter.isShortenUrls,
 					onClick = { vm.updateActivityFilter { it.copy(isShortenUrls = !it.isShortenUrls) } },
-					label = { Text("Short URLs", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
+					label = { Text(s.actShortUrls, fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
 				)
 				if (!isShowingRawList) {
 					FilterChip(
@@ -841,16 +850,16 @@ fun ActivityScreen(vm: MainViewModel) {
 								it.copy(isGroupHttpsByDomain = !it.isGroupHttpsByDomain, selectedHttpsDomain = "")
 							}
 						},
-						label = { Text("By Domain", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
+						label = { Text(s.actByDomain, fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
 					)
 				}
 				val typeLabel = when (filter.responseTypeFilter) {
-					"image" -> "Type: Images"
-					"video" -> "Type: Video"
-					"audio" -> "Type: Audio"
-					"default" -> "Type: Default"
-					"file" -> if (filter.customFileExt.isNotBlank()) "File: .${filter.customFileExt.trim().removePrefix(".")}" else "Type: Files"
-					else -> "Type: All"
+					"image" -> "${s.actTypePrefix}: ${s.actTypeImages}"
+					"video" -> "${s.actTypePrefix}: ${s.actTypeVideo}"
+					"audio" -> "${s.actTypePrefix}: ${s.actTypeAudio}"
+					"default" -> "${s.actTypePrefix}: ${s.actTypeDefault}"
+					"file" -> if (filter.customFileExt.isNotBlank()) "${s.actTypeFiles}: .${filter.customFileExt.trim().removePrefix(".")}" else "${s.actTypePrefix}: ${s.actTypeFiles}"
+					else -> "${s.actTypePrefix}: ${s.filterAll}"
 				}
 				FilterChip(
 					selected = filter.responseTypeFilter.isNotEmpty(),

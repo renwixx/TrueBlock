@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -294,35 +295,35 @@ class MainActivity : ComponentActivity() {
 									selected = selectedTab == 0,
 									onClick = { navigateTo(0) },
 									icon = { Icon(Icons.Default.Shield, contentDescription = strings.navHome) },
-									label = { Text(strings.navHome, fontSize = 11.sp, maxLines = 1) },
+									label = { Text(strings.navHome, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 1,
 									onClick = { navigateTo(1) },
 									icon = { Icon(Icons.Default.BarChart, contentDescription = strings.navActivity) },
-									label = { Text(strings.navActivity, fontSize = 11.sp, maxLines = 1) },
+									label = { Text(strings.navActivity, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 2,
 									onClick = { navigateTo(2) },
 									icon = { Icon(Icons.Default.PieChart, contentDescription = strings.navAnalytics) },
-									label = { Text(strings.navAnalytics, fontSize = 11.sp, maxLines = 1) },
+									label = { Text(strings.navAnalytics, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 3,
 									onClick = { navigateTo(3, AdvancedSubScreen.HUB) },
 									icon = { Icon(Icons.Default.Tune, contentDescription = strings.navAdvanced) },
-									label = { Text(strings.navAdvanced, fontSize = 11.sp, maxLines = 1) },
+									label = { Text(strings.navAdvanced, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 4,
 									onClick = { navigateTo(4) },
 									icon = { Icon(Icons.Default.Settings, contentDescription = strings.navSettings) },
-									label = { Text(strings.navSettings, fontSize = 11.sp, maxLines = 1) },
+									label = { Text(strings.navSettings, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 							}
