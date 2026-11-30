@@ -162,12 +162,26 @@ object PrivacySanitizer {
 		}
 	}
 
+	data class HtmlInjectionResult(
+		val originalHtml: String,
+		val injectedBytes: ByteArray,
+	)
+
 	fun injectCosmeticCssIntoHtml(
 		rawBody: ByteArray,
 		isGzipEncoded: Boolean,
 		cssContent: String,
 		charset: Charset = Charsets.UTF_8,
 	): ByteArray? {
+		return injectCosmeticCssIntoHtmlWithOriginal(rawBody, isGzipEncoded, cssContent, charset)?.injectedBytes
+	}
+
+	fun injectCosmeticCssIntoHtmlWithOriginal(
+		rawBody: ByteArray,
+		isGzipEncoded: Boolean,
+		cssContent: String,
+		charset: Charset = Charsets.UTF_8,
+	): HtmlInjectionResult? {
 		if (cssContent.isBlank() || rawBody.isEmpty())
 			return null
 
@@ -206,7 +220,10 @@ object PrivacySanitizer {
 			}
 		}
 
-		return modified.toByteArray(charset)
+		return HtmlInjectionResult(
+			originalHtml = html,
+			injectedBytes = modified.toByteArray(charset),
+		)
 	}
 
 	private fun decompressGzipBounded(rawBody: ByteArray, maxBytes: Int): ByteArray? {

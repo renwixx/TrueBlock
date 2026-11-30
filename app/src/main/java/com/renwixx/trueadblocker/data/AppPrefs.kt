@@ -163,6 +163,10 @@ data class AppConfig(
 	val isCosmeticFiltering: Boolean = true,
 	val maxGenericCosmeticSelectors: Int = 1200,
 	val customCosmeticCss: String = "",
+	val cosmeticDisabledDomains: Set<String> = emptySet(),
+	val cosmeticGenericDisabledDomains: Set<String> = emptySet(),
+	val cosmeticSelectorExceptions: Map<String, Set<String>> = emptyMap(),
+	val customDomainCosmeticSelectors: Map<String, Set<String>> = emptyMap(),
 	val isUseDoh: Boolean = false,
 	val isStrictDoh: Boolean = false,
 	val dnsPresetKey: String = "cloudflare",
@@ -217,6 +221,31 @@ data class AppConfig(
 ) {
 	fun isAppBypassed(pkg: String): Boolean {
 		return pkg.isNotEmpty() && bypassedApps.contains(pkg)
+	}
+
+	fun isCosmeticDisabledForHost(rawHost: String): Boolean {
+		return matchesHostOrParent(rawHost, cosmeticDisabledDomains)
+	}
+
+	fun isCosmeticGenericDisabledForHost(rawHost: String): Boolean {
+		return matchesHostOrParent(rawHost, cosmeticGenericDisabledDomains)
+	}
+
+	fun matchesHostOrParent(rawHost: String, domains: Set<String>): Boolean {
+		if (domains.isEmpty())
+			return false
+		val host = rawHost.trim().lowercase().trimEnd('.')
+		if (host.isEmpty())
+			return false
+		if (domains.contains(host))
+			return true
+		var dot = host.indexOf('.')
+		while (dot >= 0 && dot + 1 < host.length) {
+			if (domains.contains(host.substring(dot + 1)))
+				return true
+			dot = host.indexOf('.', dot + 1)
+		}
+		return false
 	}
 
 	fun hasActiveUpstreamProxy(): Boolean {
@@ -337,6 +366,9 @@ class AppPrefs(ctx: Context) {
 			List(arr.length()) { i -> ProxyProfile.fromJson(arr.getJSONObject(i)) }
 		}.getOrDefault(emptyList())
 
+		val parsedCosmeticExceptions = parseStringSetMapJson(_sp.getString("cosmetic_selector_exceptions_json", "{}") ?: "{}")
+		val parsedCustomDomainSelectors = parseStringSetMapJson(_sp.getString("custom_domain_cosmetic_selectors_json", "{}") ?: "{}")
+
 		val legacyOled = _sp.getBoolean("is_pure_oled", true)
 		val loadedThemeMode = if (_sp.contains("theme_mode")) {
 			_sp.getInt("theme_mode", THEME_OLED).coerceIn(THEME_OLED, THEME_LIGHT)
@@ -358,6 +390,10 @@ class AppPrefs(ctx: Context) {
 			isCosmeticFiltering = _sp.getBoolean("is_cosmetic_filtering", true),
 			maxGenericCosmeticSelectors = _sp.getInt("max_cosmetic_selectors", 1200),
 			customCosmeticCss = _sp.getString("custom_cosmetic_css", "") ?: "",
+			cosmeticDisabledDomains = _sp.getStringSet("cosmetic_disabled_domains", emptySet())?.toSet() ?: emptySet(),
+			cosmeticGenericDisabledDomains = _sp.getStringSet("cosmetic_generic_disabled_domains", emptySet())?.toSet() ?: emptySet(),
+			cosmeticSelectorExceptions = parsedCosmeticExceptions,
+			customDomainCosmeticSelectors = parsedCustomDomainSelectors,
 			isUseDoh = _sp.getBoolean("is_use_doh", false),
 			isStrictDoh = _sp.getBoolean("is_strict_doh", false),
 			dnsPresetKey = _sp.getString("dns_preset_key", "cloudflare") ?: "cloudflare",
@@ -433,6 +469,14 @@ class AppPrefs(ctx: Context) {
 			if (next.isCosmeticFiltering != prev.isCosmeticFiltering) ed.putBoolean("is_cosmetic_filtering", next.isCosmeticFiltering)
 			if (next.maxGenericCosmeticSelectors != prev.maxGenericCosmeticSelectors) ed.putInt("max_cosmetic_selectors", next.maxGenericCosmeticSelectors)
 			if (next.customCosmeticCss != prev.customCosmeticCss) ed.putString("custom_cosmetic_css", next.customCosmeticCss)
+			if (next.cosmeticDisabledDomains != prev.cosmeticDisabledDomains) ed.putStringSet("cosmetic_disabled_domains", next.cosmeticDisabledDomains)
+			if (next.cosmeticGenericDisabledDomains != prev.cosmeticGenericDisabledDomains) ed.putStringSet("cosmetic_generic_disabled_domains", next.cosmeticGenericDisabledDomains)
+			if (next.cosmeticSelectorExceptions != prev.cosmeticSelectorExceptions) {
+				ed.putString("cosmetic_selector_exceptions_json", encodeStringSetMapJson(next.cosmeticSelectorExceptions))
+			}
+			if (next.customDomainCosmeticSelectors != prev.customDomainCosmeticSelectors) {
+				ed.putString("custom_domain_cosmetic_selectors_json", encodeStringSetMapJson(next.customDomainCosmeticSelectors))
+			}
 			if (next.isUseDoh != prev.isUseDoh) ed.putBoolean("is_use_doh", next.isUseDoh)
 			if (next.isStrictDoh != prev.isStrictDoh) ed.putBoolean("is_strict_doh", next.isStrictDoh)
 			if (next.dnsPresetKey != prev.dnsPresetKey) ed.putString("dns_preset_key", next.dnsPresetKey)
@@ -540,6 +584,10 @@ class AppPrefs(ctx: Context) {
 				settingsObj.put("isCosmeticFiltering", cfg.isCosmeticFiltering)
 				settingsObj.put("maxGenericCosmeticSelectors", cfg.maxGenericCosmeticSelectors)
 				settingsObj.put("customCosmeticCss", cfg.customCosmeticCss)
+				settingsObj.put("cosmeticDisabledDomains", JSONArray(cfg.cosmeticDisabledDomains.toList()))
+				settingsObj.put("cosmeticGenericDisabledDomains", JSONArray(cfg.cosmeticGenericDisabledDomains.toList()))
+				settingsObj.put("cosmeticSelectorExceptions", stringSetMapToJsonObject(cfg.cosmeticSelectorExceptions))
+				settingsObj.put("customDomainCosmeticSelectors", stringSetMapToJsonObject(cfg.customDomainCosmeticSelectors))
 				settingsObj.put("isRawLoggingEnabled", cfg.isRawLoggingEnabled)
 				settingsObj.put("maxAggEntries", cfg.maxAggEntries)
 				settingsObj.put("maxRawEntries", cfg.maxRawEntries)
@@ -738,6 +786,12 @@ class AppPrefs(ctx: Context) {
 						isCosmeticFiltering = s.optBoolean("isCosmeticFiltering", next.isCosmeticFiltering),
 						maxGenericCosmeticSelectors = s.optInt("maxGenericCosmeticSelectors", next.maxGenericCosmeticSelectors),
 						customCosmeticCss = s.optString("customCosmeticCss", next.customCosmeticCss),
+						cosmeticDisabledDomains = readSet("cosmeticDisabledDomains") ?: next.cosmeticDisabledDomains,
+						cosmeticGenericDisabledDomains = readSet("cosmeticGenericDisabledDomains") ?: next.cosmeticGenericDisabledDomains,
+						cosmeticSelectorExceptions = s.optJSONObject("cosmeticSelectorExceptions")?.let { parseStringSetMapJsonObj(it) }
+							?: next.cosmeticSelectorExceptions,
+						customDomainCosmeticSelectors = s.optJSONObject("customDomainCosmeticSelectors")?.let { parseStringSetMapJsonObj(it) }
+							?: next.customDomainCosmeticSelectors,
 						isRawLoggingEnabled = s.optBoolean("isRawLoggingEnabled", next.isRawLoggingEnabled),
 						maxAggEntries = s.optInt("maxAggEntries", next.maxAggEntries),
 						maxRawEntries = s.optInt("maxRawEntries", next.maxRawEntries),
@@ -930,4 +984,52 @@ fun sanitizeBlocklistId(raw: String): String {
 		.replace(Regex("[^a-zA-Z0-9_-]"), "_")
 		.trim('_')
 		.take(64)
+}
+
+internal fun parseStringSetMapJson(raw: String): Map<String, Set<String>> {
+	return runCatching {
+		parseStringSetMapJsonObj(JSONObject(raw))
+	}.getOrDefault(emptyMap())
+}
+
+internal fun parseStringSetMapJsonObj(obj: JSONObject): Map<String, Set<String>> {
+	val out = LinkedHashMap<String, Set<String>>()
+	val keys = obj.keys()
+	while (keys.hasNext()) {
+		val k = keys.next().trim().lowercase()
+		if (k.isEmpty())
+			continue
+		val arr = obj.optJSONArray(k) ?: continue
+		val set = LinkedHashSet<String>(arr.length())
+		for (i in 0 until arr.length()) {
+			val v = arr.optString(i, "").trim()
+			if (v.isNotEmpty())
+				set.add(v)
+		}
+		if (set.isNotEmpty())
+			out[k] = set
+	}
+	return out
+}
+
+internal fun stringSetMapToJsonObject(map: Map<String, Set<String>>): JSONObject {
+	val obj = JSONObject()
+	for ((k, v) in map) {
+		val cleanKey = k.trim().lowercase()
+		if (cleanKey.isEmpty() || v.isEmpty())
+			continue
+		val arr = JSONArray()
+		for (item in v) {
+			val t = item.trim()
+			if (t.isNotEmpty())
+				arr.put(t)
+		}
+		if (arr.length() > 0)
+			obj.put(cleanKey, arr)
+	}
+	return obj
+}
+
+internal fun encodeStringSetMapJson(map: Map<String, Set<String>>): String {
+	return stringSetMapToJsonObject(map).toString()
 }

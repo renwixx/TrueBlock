@@ -34,6 +34,12 @@ import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
+private data class HtmlForwardOutcome(
+	val isKeepAlive: Boolean,
+	val isInjected: Boolean,
+	val originalHtml: String,
+)
+
 private class PinnedHostEntry(
 	val host: String,
 	var failCount: Int,
@@ -523,6 +529,7 @@ class MitmProxy(
 
 				var effectivePath = rawPathAndQuery
 				var sanitizedNote = ""
+				var removedParams: List<String> = emptyList()
 				if (!verdict.isBlocked && !isWs && cfg.isRemoveTrackParams && rawPathAndQuery.contains('?')) {
 					val san = PrivacySanitizer.sanitizePathAndQuery(
 						pathAndQuery = rawPathAndQuery,
@@ -531,6 +538,7 @@ class MitmProxy(
 					)
 					if (san.removedParams.isNotEmpty()) {
 						effectivePath = san.cleanedPathAndQuery
+						removedParams = san.removedParams
 						_traffic.pushRemovedParams(host, san.removedParams)
 						sanitizedNote = "Stripped: ${san.removedParams.joinToString(", ")}"
 					}
@@ -619,16 +627,25 @@ class MitmProxy(
 				var curUpIn = upIn ?: break
 				var curUpOut = upOut ?: break
 
-				val cosmeticCss = if (
+				val cosmeticPlan = if (
 					cfg.isCosmeticFiltering &&
 					!isWs &&
 					req.method.equals("GET", ignoreCase = true) &&
 					isLikelyHtmlNavigation(req)
 				) {
-					_engine.cosmeticCssForHost(host, cfg.maxGenericCosmeticSelectors, cfg.customCosmeticCss)
+					_engine.cosmeticPlanForHost(
+						rawHost = host,
+						maxGeneric = cfg.maxGenericCosmeticSelectors,
+						customCss = cfg.customCosmeticCss,
+						disabledDomains = cfg.cosmeticDisabledDomains,
+						genericDisabledDomains = cfg.cosmeticGenericDisabledDomains,
+						userSelectorExceptions = cfg.cosmeticSelectorExceptions,
+						userDomainSelectors = cfg.customDomainCosmeticSelectors,
+					)
 				} else {
-					""
+					null
 				}
+				val cosmeticCss = cosmeticPlan?.compiledCss.orEmpty()
 
 				val isForceGzip = cosmeticCss.isNotEmpty() && clientAcceptsGzip(req)
 				val isStripAeForCosmetic = cosmeticCss.isNotEmpty() && !isForceGzip
@@ -737,21 +754,22 @@ class MitmProxy(
 					secDest = req.header("sec-fetch-dest"),
 					acceptHeader = req.header("accept"),
 				)
-				_traffic.push(
-					TrafficSample(
-						target = logTarget,
-						host = host,
-						proto = protoLabel,
-						isBlocked = false,
-						isRoute = isRouteTarget,
-						appPkg = appPkg,
-						matchedRule = ruleInfo,
-						contentType = respCat,
-						fileExt = respExt,
-					)
-				)
 
 				if (isWs && finalResp.statusCode == 101) {
+					_traffic.push(
+						TrafficSample(
+							target = logTarget,
+							host = host,
+							proto = protoLabel,
+							isBlocked = false,
+							isRoute = isRouteTarget,
+							appPkg = appPkg,
+							matchedRule = ruleInfo,
+							contentType = respCat,
+							fileExt = respExt,
+							isModified = removedParams.isNotEmpty(),
+						)
+					)
 					clientOut.write(finalResp.rawBytes)
 					clientOut.flush()
 					runCatching {
@@ -762,14 +780,69 @@ class MitmProxy(
 					break
 				}
 
-				val isRespKeepAlive = if (cosmeticCss.isNotEmpty() && isEligibleHtmlResponse(finalResp)) {
+				val injectOutcome = if (cosmeticCss.isNotEmpty() && isEligibleHtmlResponse(finalResp)) {
 					forwardAndInjectHtmlResponse(finalResp, cosmeticCss, curUpIn, clientOut)
 				} else {
 					clientOut.write(finalResp.rawBytes)
 					clientOut.flush()
-					forwardResponseBody(req.method, finalResp, curUpIn, clientOut)
+					HtmlForwardOutcome(
+						isKeepAlive = forwardResponseBody(req.method, finalResp, curUpIn, clientOut),
+						isInjected = false,
+						originalHtml = "",
+					)
 				}
 				clientOut.flush()
+
+				val isModifiedReq = injectOutcome.isInjected || removedParams.isNotEmpty()
+				val finalRuleInfo = if (injectOutcome.isInjected && cosmeticPlan != null) {
+					val domSelCount = cosmeticPlan.activeDomainSelectors.size + cosmeticPlan.activeCustomDomainSelectors.size
+					val cssSummary = buildString {
+						append("HTML/CSS: ")
+						if (domSelCount > 0)
+							append(domSelCount).append(" site")
+						if (cosmeticPlan.activeGenericSelectors.isNotEmpty()) {
+							if (domSelCount > 0) append(" + ")
+							append(cosmeticPlan.activeGenericSelectors.size).append(" generic")
+						}
+						if (cosmeticPlan.customCss.isNotEmpty()) {
+							if (domSelCount > 0 || cosmeticPlan.activeGenericSelectors.isNotEmpty()) append(" + ")
+							append("custom CSS")
+						}
+					}
+					if (ruleInfo.isNotEmpty()) "$cssSummary • $ruleInfo" else cssSummary
+				} else {
+					ruleInfo
+				}
+
+				if (isModifiedReq) {
+					HtmlModificationStore.record(
+						target = logTarget,
+						host = host,
+						url = fullUrl,
+						originalHtml = injectOutcome.originalHtml,
+						domainSelectors = cosmeticPlan?.let { it.activeDomainSelectors + it.activeCustomDomainSelectors }.orEmpty(),
+						genericSelectors = cosmeticPlan?.activeGenericSelectors.orEmpty(),
+						removedParams = removedParams,
+						isCustomCssApplied = cosmeticPlan?.customCss?.isNotEmpty() == true,
+					)
+				}
+
+				_traffic.push(
+					TrafficSample(
+						target = logTarget,
+						host = host,
+						proto = protoLabel,
+						isBlocked = false,
+						isRoute = isRouteTarget,
+						appPkg = appPkg,
+						matchedRule = finalRuleInfo,
+						contentType = respCat,
+						fileExt = respExt,
+						isModified = isModifiedReq,
+					)
+				)
+
+				val isRespKeepAlive = injectOutcome.isKeepAlive
 
 				val clientConn = req.header("connection")
 				val isClientClose = clientConn.contains("close", ignoreCase = true)
@@ -1132,7 +1205,7 @@ class MitmProxy(
 			cosmeticCss: String,
 			upIn: InputStream,
 			clientOut: OutputStream,
-		): Boolean {
+		): HtmlForwardOutcome {
 			val isKeepAlive = !respHead.header("connection").contains("close", ignoreCase = true)
 			val ce = respHead.header("content-encoding").trim().lowercase()
 			val isGzip = ce == "gzip"
@@ -1140,65 +1213,67 @@ class MitmProxy(
 			val clStr = respHead.header("content-length")
 
 			if (clStr.isNotEmpty() && !isChunked) {
-				val cl = clStr.toLongOrNull() ?: return false
+				val cl = clStr.toLongOrNull() ?: return HtmlForwardOutcome(false, false, "")
 				if (cl < 0L)
-					return false
+					return HtmlForwardOutcome(false, false, "")
 				if (cl == 0L || cl > MAX_COSMETIC_HTML_BYTES) {
 					clientOut.write(respHead.rawBytes)
 					val isOk = if (cl > 0L) copyExactBytes(upIn, clientOut, cl) else true
-					return isOk && isKeepAlive
+					return HtmlForwardOutcome(isOk && isKeepAlive, false, "")
 				}
 
 				val rawBody = ByteArray(cl.toInt())
 				if (!readExactInto(upIn, rawBody))
-					return false
+					return HtmlForwardOutcome(false, false, "")
 
-				val injected = PrivacySanitizer.injectCosmeticCssIntoHtml(
+				val injected = PrivacySanitizer.injectCosmeticCssIntoHtmlWithOriginal(
 					rawBody = rawBody,
 					isGzipEncoded = isGzip,
 					cssContent = cosmeticCss,
 					charset = detectHtmlCharset(respHead.header("content-type")),
 				)
 				if (injected != null) {
-					writeRebuiltResponseHead(respHead, injected.size, isRemoveContentEncoding = true, clientOut = clientOut)
-					clientOut.write(injected)
+					writeRebuiltResponseHead(respHead, injected.injectedBytes.size, isRemoveContentEncoding = true, clientOut = clientOut)
+					clientOut.write(injected.injectedBytes)
+					return HtmlForwardOutcome(isKeepAlive, true, injected.originalHtml)
 				} else {
 					clientOut.write(respHead.rawBytes)
 					clientOut.write(rawBody)
+					return HtmlForwardOutcome(isKeepAlive, false, "")
 				}
-				return isKeepAlive
 			}
 
 			if (isChunked) {
 				val acc = ByteArrayOutputStream(32 * 1024)
 				while (true) {
-					val lineBytes = readAsciiLineCrlf(upIn) ?: return false
+					val lineBytes = readAsciiLineCrlf(upIn) ?: return HtmlForwardOutcome(false, false, "")
 					val sizeHex = String(lineBytes, Charsets.ISO_8859_1).trim().substringBefore(';')
-					val chunkSize = sizeHex.toLongOrNull(16) ?: return false
+					val chunkSize = sizeHex.toLongOrNull(16) ?: return HtmlForwardOutcome(false, false, "")
 					if (chunkSize < 0L)
-						return false
+						return HtmlForwardOutcome(false, false, "")
 
 					if (chunkSize == 0L) {
 						while (true) {
-							val trailer = readAsciiLineCrlf(upIn) ?: return false
+							val trailer = readAsciiLineCrlf(upIn) ?: return HtmlForwardOutcome(false, false, "")
 							if (trailer.size == 2 && trailer[0] == '\r'.code.toByte() && trailer[1] == '\n'.code.toByte())
 								break
 						}
 						val rawBody = acc.toByteArray()
-						val injected = PrivacySanitizer.injectCosmeticCssIntoHtml(
+						val injected = PrivacySanitizer.injectCosmeticCssIntoHtmlWithOriginal(
 							rawBody = rawBody,
 							isGzipEncoded = isGzip,
 							cssContent = cosmeticCss,
 							charset = detectHtmlCharset(respHead.header("content-type")),
 						)
 						if (injected != null) {
-							writeRebuiltResponseHead(respHead, injected.size, isRemoveContentEncoding = true, clientOut = clientOut)
-							clientOut.write(injected)
+							writeRebuiltResponseHead(respHead, injected.injectedBytes.size, isRemoveContentEncoding = true, clientOut = clientOut)
+							clientOut.write(injected.injectedBytes)
+							return HtmlForwardOutcome(isKeepAlive, true, injected.originalHtml)
 						} else {
 							writeRebuiltResponseHead(respHead, rawBody.size, isRemoveContentEncoding = false, clientOut = clientOut)
 							clientOut.write(rawBody)
+							return HtmlForwardOutcome(isKeepAlive, false, "")
 						}
-						return isKeepAlive
 					}
 
 					if (acc.size().toLong() + chunkSize > MAX_COSMETIC_HTML_BYTES) {
@@ -1212,18 +1287,18 @@ class MitmProxy(
 						}
 						clientOut.write(lineBytes)
 						if (!copyExactBytes(upIn, clientOut, chunkSize + 2L))
-							return false
+							return HtmlForwardOutcome(false, false, "")
 						val isRestOk = relayChunkedBody(upIn, clientOut)
-						return isRestOk && isKeepAlive
+						return HtmlForwardOutcome(isRestOk && isKeepAlive, false, "")
 					}
 
 					val chunkPayload = ByteArray(chunkSize.toInt())
 					if (!readExactInto(upIn, chunkPayload))
-						return false
+						return HtmlForwardOutcome(false, false, "")
 					acc.write(chunkPayload)
 					val crlf = ByteArray(2)
 					if (!readExactInto(upIn, crlf))
-						return false
+						return HtmlForwardOutcome(false, false, "")
 				}
 			}
 
@@ -1236,7 +1311,7 @@ class MitmProxy(
 				clientOut.write(buf, 0, n)
 			}
 
-			return false
+			return HtmlForwardOutcome(false, false, "")
 		}
 
 		private fun writeRebuiltResponseHead(

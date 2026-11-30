@@ -965,4 +965,66 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			postMessage("${sys.msgInstallerError}: ${err.message}")
 		}
 	}
+
+	fun setCosmeticDisabledForHost(rawHost: String, isDisabled: Boolean) {
+		val host = rawHost.trim().lowercase().trimEnd('.')
+		if (host.isEmpty())
+			return
+		prefs.update { cfg ->
+			val next = if (isDisabled) cfg.cosmeticDisabledDomains + host else cfg.cosmeticDisabledDomains - host
+			cfg.copy(cosmeticDisabledDomains = next)
+		}
+	}
+
+	fun setCosmeticGenericDisabledForHost(rawHost: String, isDisabled: Boolean) {
+		val host = rawHost.trim().lowercase().trimEnd('.')
+		if (host.isEmpty())
+			return
+		prefs.update { cfg ->
+			val next = if (isDisabled) cfg.cosmeticGenericDisabledDomains + host else cfg.cosmeticGenericDisabledDomains - host
+			cfg.copy(cosmeticGenericDisabledDomains = next)
+		}
+	}
+
+	fun setCosmeticSelectorException(scopeHost: String, rawSelector: String, isExcluded: Boolean) {
+		val key = scopeHost.trim().lowercase().trimEnd('.')
+		val sel = rawSelector.trim()
+		if (key.isEmpty() || sel.isEmpty())
+			return
+		prefs.update { cfg ->
+			val curMap = cfg.cosmeticSelectorExceptions.toMutableMap()
+			val curSet = curMap[key]?.toMutableSet() ?: LinkedHashSet()
+			if (isExcluded) curSet.add(sel) else curSet.remove(sel)
+			if (curSet.isEmpty()) curMap.remove(key) else curMap[key] = curSet
+			cfg.copy(cosmeticSelectorExceptions = curMap)
+		}
+	}
+
+	fun addCustomDomainCosmeticSelector(rawHost: String, rawSelector: String) {
+		val host = rawHost.trim().lowercase().trimEnd('.')
+		val sel = rawSelector.trim()
+		if (host.isEmpty() || sel.isEmpty())
+			return
+		prefs.update { cfg ->
+			val curMap = cfg.customDomainCosmeticSelectors.toMutableMap()
+			val curSet = curMap[host]?.toMutableSet() ?: LinkedHashSet()
+			curSet.add(sel)
+			curMap[host] = curSet
+			cfg.copy(customDomainCosmeticSelectors = curMap)
+		}
+	}
+
+	fun removeCustomDomainCosmeticSelector(rawHost: String, rawSelector: String) {
+		val host = rawHost.trim().lowercase().trimEnd('.')
+		val sel = rawSelector.trim()
+		if (host.isEmpty() || sel.isEmpty())
+			return
+		prefs.update { cfg ->
+			val curMap = cfg.customDomainCosmeticSelectors.toMutableMap()
+			val curSet = curMap[host]?.toMutableSet() ?: return@update cfg
+			curSet.remove(sel)
+			if (curSet.isEmpty()) curMap.remove(host) else curMap[host] = curSet
+			cfg.copy(customDomainCosmeticSelectors = curMap)
+		}
+	}
 }

@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 
 val DefaultAccentBlue = Color(0xFF2979FF)
 val ShieldGreen = Color(0xFF2ECC71)
+val ShieldAmber = Color(0xFFF5A623)
 val ShieldRed = Color(0xFFFF4757)
 val OledBlack = Color(0xFF000000)
 val DarkBackground = Color(0xFF0B0E14)

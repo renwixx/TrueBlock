@@ -48,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
@@ -114,6 +115,7 @@ import com.renwixx.trueadblocker.ui.i18n.AppStrings
 import com.renwixx.trueadblocker.ui.i18n.ENGLISH_STRINGS
 import com.renwixx.trueadblocker.ui.i18n.TranslationManager
 import com.renwixx.trueadblocker.ui.i18n.tr
+import com.renwixx.trueadblocker.ui.theme.ShieldAmber
 import com.renwixx.trueadblocker.ui.theme.ShieldGreen
 import com.renwixx.trueadblocker.ui.theme.ShieldRed
 import java.text.NumberFormat
@@ -604,6 +606,7 @@ data class InspectedEntry(
 	val proto: String,
 	val contentType: String = "",
 	val fileExt: String = "",
+	val isModified: Boolean = false,
 )
 
 fun shortenUrlForDisplay(target: String): String {
@@ -676,6 +679,7 @@ fun ActivityScreen(vm: MainViewModel) {
 	var isAppFilterDialogOpen by remember { mutableStateOf(false) }
 	var isTypeFilterDialogOpen by remember { mutableStateOf(false) }
 	var selectedEntry by remember { mutableStateOf<InspectedEntry?>(null) }
+	var inspectedModEntry by remember { mutableStateOf<InspectedEntry?>(null) }
 	var ruleEditorTarget by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
 	val isShowingRawList = filter.viewMode == ACTIVITY_MODE_LIVE_RAW ||
@@ -732,6 +736,13 @@ fun ActivityScreen(vm: MainViewModel) {
 						onClick = {
 							isFilterMenuOpen = false
 							vm.updateActivityFilter { it.copy(blockFilter = 1) }
+						},
+					)
+					DropdownMenuItem(
+						text = { Text(m.actModifiedOnly, color = ShieldAmber) },
+						onClick = {
+							isFilterMenuOpen = false
+							vm.updateActivityFilter { it.copy(blockFilter = 2) }
 						},
 					)
 					DropdownMenuItem(
@@ -969,6 +980,7 @@ fun ActivityScreen(vm: MainViewModel) {
 											proto = item.proto,
 											contentType = item.contentType,
 											fileExt = item.fileExt,
+											isModified = item.isModified,
 										)
 									},
 									onLongCopy = { copyTargetToClipboard(item.target) },
@@ -1048,6 +1060,7 @@ fun ActivityScreen(vm: MainViewModel) {
 											proto = if (item.isRoute) "HTTP/S" else "DNS",
 											contentType = item.contentType,
 											fileExt = item.fileExt,
+											isModified = item.isModified,
 										)
 									},
 									onLongCopy = { copyTargetToClipboard(item.target) },
@@ -1111,6 +1124,11 @@ fun ActivityScreen(vm: MainViewModel) {
 					selectedEntry = null
 					ruleEditorTarget = prefill to isAllowRule
 				},
+				onOpenElementInspector = {
+					val targetEntry = entry
+					selectedEntry = null
+					inspectedModEntry = targetEntry
+				},
 				onCopy = {
 					val cb = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 					cb.setPrimaryClip(ClipData.newPlainText("url", entry.target))
@@ -1118,6 +1136,14 @@ fun ActivityScreen(vm: MainViewModel) {
 				},
 			)
 		}
+	}
+
+	inspectedModEntry?.let { modEntry ->
+		HttpsModificationInspectorDialog(
+			vm = vm,
+			entry = modEntry,
+			onDismiss = { inspectedModEntry = null },
+		)
 	}
 
 	ruleEditorTarget?.let { (prefill, isAllowPrefill) ->
@@ -1219,6 +1245,7 @@ private fun AggregatedTrafficRow(
 	val s = tr()
 	val m = s.main
 	val isVisuallyBlocked = isOverrideBlocked ?: item.isBlocked
+	val isVisuallyModified = !isVisuallyBlocked && item.isModified
 	val typeBadge = formatResponseTypeBadge(item.contentType, item.fileExt)
 
 	Row(
@@ -1232,9 +1259,17 @@ private fun AggregatedTrafficRow(
 			.padding(horizontal = 12.dp, vertical = 7.dp),
 	) {
 		Icon(
-			imageVector = if (isVisuallyBlocked) Icons.Default.Block else Icons.Default.Shield,
+			imageVector = when {
+				isVisuallyBlocked -> Icons.Default.Block
+				isVisuallyModified -> Icons.Default.AutoFixHigh
+				else -> Icons.Default.Shield
+			},
 			contentDescription = null,
-			tint = if (isVisuallyBlocked) ShieldRed else ShieldGreen,
+			tint = when {
+				isVisuallyBlocked -> ShieldRed
+				isVisuallyModified -> ShieldAmber
+				else -> ShieldGreen
+			},
 			modifier = Modifier.size(22.dp),
 		)
 		Spacer(Modifier.width(10.dp))
@@ -1249,7 +1284,13 @@ private fun AggregatedTrafficRow(
 			val meta = buildString(96) {
 				append(formatRelativeTime(item.lastSeen, nowMs, s))
 				append(" • ")
-				append(if (item.isBlocked) "${s.tools.blockedLabel} " else "${s.tools.kpiAllowed} ")
+				append(
+					when {
+						item.isBlocked -> "${s.tools.blockedLabel} "
+						item.isModified -> "${m.badgeModified} "
+						else -> "${s.tools.kpiAllowed} "
+					}
+				)
 				append(item.hitCount).append('x')
 				if (typeBadge.isNotEmpty())
 					append(" • ").append(typeBadge)
@@ -1301,6 +1342,7 @@ private fun RawTrafficRow(
 	val s = tr()
 	val m = s.main
 	val isVisuallyBlocked = isOverrideBlocked ?: item.isBlocked
+	val isVisuallyModified = !isVisuallyBlocked && item.isModified
 	val typeBadge = formatResponseTypeBadge(item.contentType, item.fileExt)
 
 	Row(
@@ -1314,9 +1356,17 @@ private fun RawTrafficRow(
 			.padding(horizontal = 12.dp, vertical = 7.dp),
 	) {
 		Icon(
-			imageVector = if (isVisuallyBlocked) Icons.Default.Block else Icons.Default.Shield,
+			imageVector = when {
+				isVisuallyBlocked -> Icons.Default.Block
+				isVisuallyModified -> Icons.Default.AutoFixHigh
+				else -> Icons.Default.Shield
+			},
 			contentDescription = null,
-			tint = if (isVisuallyBlocked) ShieldRed else ShieldGreen,
+			tint = when {
+				isVisuallyBlocked -> ShieldRed
+				isVisuallyModified -> ShieldAmber
+				else -> ShieldGreen
+			},
 			modifier = Modifier.size(22.dp),
 		)
 		Spacer(Modifier.width(10.dp))
@@ -1558,6 +1608,7 @@ private fun ActivityDetailSheet(
 	onQuickBlock: () -> Unit,
 	onQuickAllow: () -> Unit,
 	onOpenCustomEditor: (Boolean) -> Unit,
+	onOpenElementInspector: () -> Unit,
 	onCopy: () -> Unit,
 ) {
 	val s = tr()
@@ -1600,23 +1651,36 @@ private fun ActivityDetailSheet(
 			.fillMaxWidth()
 			.padding(horizontal = 20.dp, vertical = 10.dp),
 	) {
+		val isNowModified = !isNowBlocked && entry.isModified
 		Row(verticalAlignment = Alignment.CenterVertically) {
 			Icon(
-				imageVector = if (isNowBlocked) Icons.Default.Block else Icons.Default.Shield,
+				imageVector = when {
+					isNowBlocked -> Icons.Default.Block
+					isNowModified -> Icons.Default.AutoFixHigh
+					else -> Icons.Default.Shield
+				},
 				contentDescription = null,
-				tint = if (isNowBlocked) ShieldRed else ShieldGreen,
+				tint = when {
+					isNowBlocked -> ShieldRed
+					isNowModified -> ShieldAmber
+					else -> ShieldGreen
+				},
 				modifier = Modifier.size(40.dp),
 			)
 			Spacer(Modifier.width(14.dp))
 			Column(modifier = Modifier.weight(1f)) {
 				Text(entry.target, fontWeight = FontWeight.Bold, fontSize = 15.sp)
 				Text(
-					text = if (isNowBlocked) {
-						"${m.filterBlocked} — $effectiveRuleSource"
-					} else {
-						"${m.filterAllowed} — $effectiveRuleSource"
+					text = when {
+						isNowBlocked -> "${m.filterBlocked} — $effectiveRuleSource"
+						isNowModified -> "${m.badgeModified} — $effectiveRuleSource"
+						else -> "${m.filterAllowed} — $effectiveRuleSource"
 					},
-					color = if (isNowBlocked) ShieldRed else ShieldGreen,
+					color = when {
+						isNowBlocked -> ShieldRed
+						isNowModified -> ShieldAmber
+						else -> ShieldGreen
+					},
 					fontSize = 12.5.sp,
 					fontWeight = FontWeight.Medium,
 				)
@@ -1629,6 +1693,13 @@ private fun ActivityDetailSheet(
 
 		Text(m.detailActions, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
 		Spacer(Modifier.height(6.dp))
+
+		ActionRowItem(
+			icon = Icons.Default.AutoFixHigh,
+			tint = ShieldAmber,
+			label = m.detailInspectElements,
+			onClick = onOpenElementInspector,
+		)
 
 		ActionRowItem(
 			icon = Icons.Default.Block,

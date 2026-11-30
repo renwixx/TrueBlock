@@ -169,27 +169,103 @@ class RuleEngine(
 
 	fun listRemoveParams(): Set<String> = _listSnap.removeParams
 
-	fun cosmeticCssForHost(rawHost: String, maxGeneric: Int, customCss: String): String {
+	data class CosmeticPlan(
+		val host: String,
+		val isDisabledForHost: Boolean = false,
+		val isGenericDisabledForHost: Boolean = false,
+		val activeDomainSelectors: List<String> = emptyList(),
+		val activeCustomDomainSelectors: List<String> = emptyList(),
+		val activeGenericSelectors: List<String> = emptyList(),
+		val listDomainSelectorsAll: List<String> = emptyList(),
+		val excludedSelectors: Set<String> = emptySet(),
+		val customCss: String = "",
+		val compiledCss: String = "",
+	) {
+		val totalActiveSelectors: Int
+			get() = activeDomainSelectors.size + activeCustomDomainSelectors.size + activeGenericSelectors.size
+	}
+
+	fun cosmeticPlanForHost(
+		rawHost: String,
+		maxGeneric: Int,
+		customCss: String,
+		disabledDomains: Set<String> = emptySet(),
+		genericDisabledDomains: Set<String> = emptySet(),
+		userSelectorExceptions: Map<String, Set<String>> = emptyMap(),
+		userDomainSelectors: Map<String, Set<String>> = emptyMap(),
+	): CosmeticPlan {
 		val host = normalizeHost(rawHost)
 		val ls = _listSnap
 		val cap = maxGeneric.coerceIn(0, MAX_GENERIC_COSMETICS)
 
+		fun matchesDomainSet(domains: Set<String>): Boolean {
+			if (host.isEmpty() || domains.isEmpty())
+				return false
+			if (domains.contains(host))
+				return true
+			var dot = host.indexOf('.')
+			while (dot >= 0 && dot + 1 < host.length) {
+				if (domains.contains(host.substring(dot + 1)))
+					return true
+				dot = host.indexOf('.', dot + 1)
+			}
+			return false
+		}
+
+		val isDisabled = matchesDomainSet(disabledDomains)
+		val isGenericDisabled = matchesDomainSet(genericDisabledDomains)
+
 		val excluded = HashSet<String>()
-		if (host.isNotEmpty() && ls.domainCosmeticExceptions.isNotEmpty()) {
+		userSelectorExceptions["*"]?.let { excluded.addAll(it) }
+		if (host.isNotEmpty()) {
 			ls.domainCosmeticExceptions[host]?.let { excluded.addAll(it) }
+			userSelectorExceptions[host]?.let { excluded.addAll(it) }
 			var dot = host.indexOf('.')
 			while (dot >= 0 && dot + 1 < host.length) {
 				val parent = host.substring(dot + 1)
 				ls.domainCosmeticExceptions[parent]?.let { excluded.addAll(it) }
+				userSelectorExceptions[parent]?.let { excluded.addAll(it) }
 				dot = host.indexOf('.', dot + 1)
 			}
 		}
 
-		val genericCss = if (cap > 0 && ls.genericCosmeticSelectors.isNotEmpty()) {
+		val allListDomain = LinkedHashSet<String>(16)
+		val customDomain = LinkedHashSet<String>(8)
+		if (host.isNotEmpty()) {
+			ls.domainCosmeticMap[host]?.let { allListDomain.addAll(it) }
+			userDomainSelectors[host]?.let { customDomain.addAll(it) }
+			var dot = host.indexOf('.')
+			while (dot >= 0 && dot + 1 < host.length) {
+				val parent = host.substring(dot + 1)
+				ls.domainCosmeticMap[parent]?.let { allListDomain.addAll(it) }
+				userDomainSelectors[parent]?.let { customDomain.addAll(it) }
+				dot = host.indexOf('.', dot + 1)
+			}
+		}
+
+		if (isDisabled) {
+			return CosmeticPlan(
+				host = host,
+				isDisabledForHost = true,
+				isGenericDisabledForHost = isGenericDisabled,
+				listDomainSelectorsAll = allListDomain.toList(),
+				excludedSelectors = excluded,
+				customCss = "",
+				compiledCss = "",
+			)
+		}
+
+		val activeDomain = allListDomain.filterNot { excluded.contains(it) }
+		val activeCustom = customDomain.filterNot { excluded.contains(it) }
+
+		val activeGeneric: List<String>
+		val genericCss: String
+		if (!isGenericDisabled && cap > 0 && ls.genericCosmeticSelectors.isNotEmpty()) {
 			val slice = ls.genericCosmeticSelectors.take(cap)
 			if (excluded.isEmpty()) {
+				activeGeneric = slice
 				val cur = ls.cachedGenericCss
-				if (cur.first == cap && cur.second.isNotEmpty()) {
+				genericCss = if (cur.first == cap && cur.second.isNotEmpty()) {
 					cur.second
 				} else {
 					val built = "${slice.joinToString(",")}{display:none!important}"
@@ -198,49 +274,68 @@ class RuleEngine(
 				}
 			} else {
 				val filtered = slice.filterNot { excluded.contains(it) }
-				if (filtered.isEmpty()) "" else "${filtered.joinToString(",")}{display:none!important}"
+				activeGeneric = filtered
+				genericCss = if (filtered.isEmpty()) "" else "${filtered.joinToString(",")}{display:none!important}"
 			}
 		} else {
-			""
+			activeGeneric = emptyList()
+			genericCss = ""
 		}
 
-		val domainSelectors = ArrayList<String>(16)
-		if (host.isNotEmpty() && ls.domainCosmeticMap.isNotEmpty()) {
-			ls.domainCosmeticMap[host]?.let { sels ->
-				for (s in sels) {
-					if (!excluded.contains(s))
-						domainSelectors.add(s)
-				}
-			}
-			var dot = host.indexOf('.')
-			while (dot >= 0 && dot + 1 < host.length) {
-				val parent = host.substring(dot + 1)
-				ls.domainCosmeticMap[parent]?.let { sels ->
-					for (s in sels) {
-						if (!excluded.contains(s))
-							domainSelectors.add(s)
-					}
-				}
-				dot = host.indexOf('.', dot + 1)
-			}
+		val combinedDomain = LinkedHashSet<String>(activeDomain.size + activeCustom.size).apply {
+			addAll(activeDomain)
+			addAll(activeCustom)
 		}
-
-		val domainCss = if (domainSelectors.isNotEmpty()) {
-			"${domainSelectors.distinct().joinToString(",")}{display:none!important}"
+		val domainCss = if (combinedDomain.isNotEmpty()) {
+			"${combinedDomain.joinToString(",")}{display:none!important}"
 		} else {
 			""
 		}
 
 		val extra = customCss.trim()
-		if (genericCss.isEmpty() && domainCss.isEmpty() && extra.isEmpty())
-			return ""
-
-		return buildString(genericCss.length + domainCss.length + extra.length + 4) {
-			append(genericCss)
-			append(domainCss)
-			if (extra.isNotEmpty())
-				append(extra)
+		val compiled = if (genericCss.isEmpty() && domainCss.isEmpty() && extra.isEmpty()) {
+			""
+		} else {
+			buildString(genericCss.length + domainCss.length + extra.length + 4) {
+				append(genericCss)
+				append(domainCss)
+				if (extra.isNotEmpty())
+					append(extra)
+			}
 		}
+
+		return CosmeticPlan(
+			host = host,
+			isDisabledForHost = false,
+			isGenericDisabledForHost = isGenericDisabled,
+			activeDomainSelectors = activeDomain,
+			activeCustomDomainSelectors = activeCustom,
+			activeGenericSelectors = activeGeneric,
+			listDomainSelectorsAll = allListDomain.toList(),
+			excludedSelectors = excluded,
+			customCss = extra,
+			compiledCss = compiled,
+		)
+	}
+
+	fun cosmeticCssForHost(
+		rawHost: String,
+		maxGeneric: Int,
+		customCss: String,
+		disabledDomains: Set<String> = emptySet(),
+		genericDisabledDomains: Set<String> = emptySet(),
+		userSelectorExceptions: Map<String, Set<String>> = emptyMap(),
+		userDomainSelectors: Map<String, Set<String>> = emptyMap(),
+	): String {
+		return cosmeticPlanForHost(
+			rawHost = rawHost,
+			maxGeneric = maxGeneric,
+			customCss = customCss,
+			disabledDomains = disabledDomains,
+			genericDisabledDomains = genericDisabledDomains,
+			userSelectorExceptions = userSelectorExceptions,
+			userDomainSelectors = userDomainSelectors,
+		).compiledCss
 	}
 
 	fun cancelActiveSync() {

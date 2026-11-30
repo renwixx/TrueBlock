@@ -72,6 +72,7 @@ data class AggregatedLog(
 	val host: String = "",
 	val contentType: String = "",
 	val fileExt: String = "",
+	val isModified: Boolean = false,
 )
 
 @Immutable
@@ -94,6 +95,7 @@ data class RawLog(
 	val ts: Long,
 	val contentType: String = "",
 	val fileExt: String = "",
+	val isModified: Boolean = false,
 )
 
 @Immutable
@@ -221,6 +223,7 @@ data class TrafficSample(
 	val isCname: Boolean = proto == "CNAME",
 	val contentType: String = "",
 	val fileExt: String = "",
+	val isModified: Boolean = false,
 )
 
 data class TrackerParamSample(
@@ -234,7 +237,7 @@ interface TrafficDao {
 	@Query(
 		"""
 		SELECT * FROM traffic_agg
-		WHERE (:blockFilter = -1 OR isBlocked = :blockFilter)
+		WHERE (:blockFilter = -1 OR (:blockFilter = 2 AND isBlocked = 0 AND isModified = 1) OR (:blockFilter IN (0, 1) AND isBlocked = :blockFilter))
 		AND (:routeMode = -1 OR isRoute = :routeMode)
 		AND (:appPkg = '' OR lastApp = :appPkg)
 		AND (:hostFilter = '' OR host = :hostFilter)
@@ -262,7 +265,7 @@ interface TrafficDao {
 	@Query(
 		"""
 		SELECT * FROM traffic_agg
-		WHERE (:blockFilter = -1 OR isBlocked = :blockFilter)
+		WHERE (:blockFilter = -1 OR (:blockFilter = 2 AND isBlocked = 0 AND isModified = 1) OR (:blockFilter IN (0, 1) AND isBlocked = :blockFilter))
 		AND (:routeMode = -1 OR isRoute = :routeMode)
 		AND (:appPkg = '' OR lastApp = :appPkg)
 		AND (:hostFilter = '' OR host = :hostFilter)
@@ -299,7 +302,7 @@ interface TrafficDao {
 		FROM traffic_agg
 		WHERE isRoute = 1
 		AND host != ''
-		AND (:blockFilter = -1 OR isBlocked = :blockFilter)
+		AND (:blockFilter = -1 OR (:blockFilter = 2 AND isBlocked = 0 AND isModified = 1) OR (:blockFilter IN (0, 1) AND isBlocked = :blockFilter))
 		AND (:appPkg = '' OR lastApp = :appPkg)
 		AND (
 			:typeFilter = ''
@@ -325,7 +328,7 @@ interface TrafficDao {
 	@Query(
 		"""
 		SELECT * FROM traffic_raw
-		WHERE (:blockFilter = -1 OR isBlocked = :blockFilter)
+		WHERE (:blockFilter = -1 OR (:blockFilter = 2 AND isBlocked = 0 AND isModified = 1) OR (:blockFilter IN (0, 1) AND isBlocked = :blockFilter))
 		AND (:isRoutesOnly = 0 OR target LIKE '%/%')
 		AND (:appPkg = '' OR appPkg = :appPkg)
 		AND (
@@ -358,11 +361,11 @@ interface TrafficDao {
 		"""
 		INSERT INTO traffic_agg (
 			target, isBlocked, isRoute, hitCount, firstSeen, lastSeen, lastApp, lastRule,
-			blockedHits, allowedHits, cnameHits, host, contentType, fileExt
+			blockedHits, allowedHits, cnameHits, host, contentType, fileExt, isModified
 		)
 		VALUES (
 			:target, :isBlocked, :isRoute, :delta, :firstSeen, :lastSeen, :lastApp, :lastRule,
-			:blockedDelta, :allowedDelta, :cnameDelta, :host, :contentType, :fileExt
+			:blockedDelta, :allowedDelta, :cnameDelta, :host, :contentType, :fileExt, :isModified
 		)
 		ON CONFLICT(target) DO UPDATE SET
 			hitCount = hitCount + :delta,
@@ -380,7 +383,8 @@ interface TrafficDao {
 			lastRule = :lastRule,
 			host = CASE WHEN :host != '' THEN :host ELSE host END,
 			contentType = CASE WHEN :contentType != '' THEN :contentType ELSE contentType END,
-			fileExt = CASE WHEN :fileExt != '' THEN :fileExt ELSE fileExt END
+			fileExt = CASE WHEN :fileExt != '' THEN :fileExt ELSE fileExt END,
+			isModified = :isModified
 		"""
 	)
 	suspend fun upsertAgg(
@@ -398,6 +402,7 @@ interface TrafficDao {
 		host: String,
 		contentType: String,
 		fileExt: String,
+		isModified: Boolean = false,
 	)
 
 	@Query(
@@ -483,6 +488,7 @@ interface TrafficDao {
 				host = item.host,
 				contentType = item.contentType,
 				fileExt = item.fileExt,
+				isModified = item.isModified,
 			)
 		}
 		if (totalReqDelta > 0L)
@@ -651,6 +657,7 @@ data class AggBatchItem(
 	var host: String = "",
 	var contentType: String = "",
 	var fileExt: String = "",
+	var isModified: Boolean = false,
 )
 
 data class HourlyBatchItem(
@@ -963,6 +970,13 @@ private val MIGRATION_4_5 = object : Migration(4, 5) {
 	}
 }
 
+private val MIGRATION_5_6 = object : Migration(5, 6) {
+	override fun migrate(db: SupportSQLiteDatabase) {
+		db.execSQL("ALTER TABLE `traffic_agg` ADD COLUMN `isModified` INTEGER NOT NULL DEFAULT 0")
+		db.execSQL("ALTER TABLE `traffic_raw` ADD COLUMN `isModified` INTEGER NOT NULL DEFAULT 0")
+	}
+}
+
 @Database(
 	entities = [
 		AggregatedLog::class,
@@ -975,7 +989,7 @@ private val MIGRATION_4_5 = object : Migration(4, 5) {
 		AppHourlyBucket::class,
 		AppTrafficStatEntity::class,
 	],
-	version = 5,
+	version = 6,
 	exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -997,7 +1011,7 @@ abstract class AppDatabase : RoomDatabase() {
 					AppDatabase::class.java,
 					"true_adblocker.db",
 				)
-					.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+					.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 					.setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
 					.fallbackToDestructiveMigrationOnDowngrade()
 					.build()
@@ -1139,6 +1153,7 @@ class TrafficPipeline(
 					host = resolvedHost,
 					contentType = s.contentType,
 					fileExt = s.fileExt,
+					isModified = s.isModified,
 				)
 			} else {
 				existing.delta += 1L
@@ -1148,6 +1163,7 @@ class TrafficPipeline(
 				if (s.ts > existing.lastSeen) {
 					existing.lastSeen = s.ts
 					existing.isBlocked = s.isBlocked
+					existing.isModified = s.isModified
 					existing.lastRule = s.matchedRule
 				}
 				if (s.ts < existing.firstSeen)
@@ -1207,6 +1223,7 @@ class TrafficPipeline(
 						ts = s.ts,
 						contentType = s.contentType,
 						fileExt = s.fileExt,
+						isModified = s.isModified,
 					)
 				)
 			}
