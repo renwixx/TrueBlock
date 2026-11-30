@@ -19,12 +19,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -98,6 +103,7 @@ private data class PickedSelectorCandidate(
 
 private data class PickedElementInfo(
 	val label: String,
+	val xpath: String,
 	val hasParent: Boolean,
 	val candidates: List<PickedSelectorCandidate>,
 )
@@ -124,6 +130,9 @@ fun HttpsModificationInspectorDialog(
 	val accent = MaterialTheme.colorScheme.primary
 	val host = remember(entry.target) {
 		entry.target.substringBefore('/').trim().lowercase().trimEnd('.')
+	}
+	val ruleDomain = remember(host) {
+		rootDomainForCosmetic(host)
 	}
 	val record = remember(entry.target, host) {
 		HtmlModificationStore.findForTargetOrHost(entry.target, host)
@@ -167,13 +176,15 @@ fun HttpsModificationInspectorDialog(
 	var pickerSelectorText by remember { mutableStateOf("") }
 	var isPickerPreviewHide by remember { mutableStateOf(false) }
 
-	val candidateSelectorsForScan = remember(plan, record, cfg.customDomainCosmeticSelectors, cfg.cosmeticSelectorExceptions) {
+	val candidateSelectorsForScan = remember(plan, record, cfg.customDomainCosmeticSelectors, cfg.cosmeticSelectorExceptions, host, ruleDomain) {
 		val ordered = LinkedHashSet<String>()
 		ordered.addAll(plan.listDomainSelectorsAll)
 		cfg.customDomainCosmeticSelectors[host]?.let { ordered.addAll(it) }
+		cfg.customDomainCosmeticSelectors[ruleDomain]?.let { ordered.addAll(it) }
 		record?.domainSelectors?.let { ordered.addAll(it) }
 		record?.matchedGenericSelectors?.let { ordered.addAll(it) }
 		cfg.cosmeticSelectorExceptions[host]?.let { ordered.addAll(it) }
+		cfg.cosmeticSelectorExceptions[ruleDomain]?.let { ordered.addAll(it) }
 		ordered.take(240)
 	}
 
@@ -184,9 +195,11 @@ fun HttpsModificationInspectorDialog(
 		cfg.cosmeticSelectorExceptions,
 		domHits,
 		searchQuery,
+		host,
+		ruleDomain,
 	) {
-		val customSet = cfg.customDomainCosmeticSelectors[host].orEmpty()
-		val siteEx = cfg.cosmeticSelectorExceptions[host].orEmpty()
+		val customSet = cfg.customDomainCosmeticSelectors[host].orEmpty() + cfg.customDomainCosmeticSelectors[ruleDomain].orEmpty()
+		val siteEx = cfg.cosmeticSelectorExceptions[host].orEmpty() + cfg.cosmeticSelectorExceptions[ruleDomain].orEmpty()
 		val globalEx = cfg.cosmeticSelectorExceptions["*"].orEmpty()
 		val domainSet = plan.listDomainSelectorsAll.toHashSet()
 		val q = searchQuery.trim().lowercase()
@@ -328,11 +341,18 @@ fun HttpsModificationInspectorDialog(
 
 	Dialog(
 		onDismissRequest = onDismiss,
-		properties = DialogProperties(usePlatformDefaultWidth = false),
+		properties = DialogProperties(
+			usePlatformDefaultWidth = false,
+			decorFitsSystemWindows = false,
+		),
 	) {
 		Surface(
 			color = MaterialTheme.colorScheme.background,
-			modifier = Modifier.fillMaxSize(),
+			modifier = Modifier
+				.fillMaxSize()
+				.statusBarsPadding()
+				.navigationBarsPadding()
+				.imePadding(),
 		) {
 			Column(modifier = Modifier.fillMaxSize()) {
 				Row(
@@ -608,8 +628,10 @@ fun HttpsModificationInspectorDialog(
 								Column(
 									modifier = Modifier
 										.fillMaxWidth()
+										.heightIn(max = 280.dp)
 										.background(MaterialTheme.colorScheme.surface)
 										.border(1.dp, accent.copy(alpha = 0.5f))
+										.verticalScroll(rememberScrollState())
 										.padding(horizontal = 12.dp, vertical = 8.dp),
 									verticalArrangement = Arrangement.spacedBy(6.dp),
 								) {
@@ -644,6 +666,32 @@ fun HttpsModificationInspectorDialog(
 											modifier = Modifier.size(28.dp),
 										) {
 											Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+										}
+									}
+
+									if (info.xpath.isNotEmpty()) {
+										Column(
+											modifier = Modifier
+												.fillMaxWidth()
+												.clip(RoundedCornerShape(8.dp))
+												.background(MaterialTheme.colorScheme.background)
+												.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+												.padding(horizontal = 8.dp, vertical = 5.dp),
+										) {
+											Text(
+												text = "XPath",
+												fontSize = 10.sp,
+												fontWeight = FontWeight.SemiBold,
+												color = MaterialTheme.colorScheme.onSurfaceVariant,
+											)
+											Text(
+												text = info.xpath,
+												fontSize = 11.sp,
+												fontFamily = FontFamily.Monospace,
+												color = MaterialTheme.colorScheme.onSurface,
+												maxLines = 3,
+												overflow = TextOverflow.Ellipsis,
+											)
 										}
 									}
 
@@ -690,14 +738,22 @@ fun HttpsModificationInspectorDialog(
 											onClick = { isPickerPreviewHide = !isPickerPreviewHide },
 											label = { Text(m.inspectorPickPreviewHide, fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
 										)
-										Spacer(Modifier.weight(1f))
+										Text(
+											text = "*.$ruleDomain",
+											fontSize = 10.5.sp,
+											fontFamily = FontFamily.Monospace,
+											color = MaterialTheme.colorScheme.onSurfaceVariant,
+											maxLines = 1,
+											overflow = TextOverflow.Ellipsis,
+											modifier = Modifier.weight(1f),
+										)
 										Button(
 											enabled = pickerSelectorText.trim().isNotEmpty(),
 											onClick = {
 												val sel = pickerSelectorText.trim()
 												if (sel.isNotEmpty()) {
-													vm.addCustomDomainCosmeticSelector(host, sel)
-													vm.postMessage("${m.inspectorRuleAdded}: $sel")
+													vm.addCustomDomainCosmeticSelector(ruleDomain, sel)
+													vm.postMessage("${m.inspectorRuleAdded} ($ruleDomain): $sel")
 													pickedInfo = null
 													pickerSelectorText = ""
 													isPickerPreviewHide = false
@@ -887,7 +943,8 @@ fun HttpsModificationInspectorDialog(
 										onClick = {
 											val clean = newSelectorInput.trim()
 											if (clean.isNotEmpty()) {
-												vm.addCustomDomainCosmeticSelector(host, clean)
+												vm.addCustomDomainCosmeticSelector(ruleDomain, clean)
+												vm.postMessage("${m.inspectorRuleAdded} ($ruleDomain): $clean")
 												newSelectorInput = ""
 											}
 										},
@@ -1025,7 +1082,13 @@ fun HttpsModificationInspectorDialog(
 												}
 											}
 											if (row.isCustom) {
-												IconButton(onClick = { vm.removeCustomDomainCosmeticSelector(host, row.selector) }) {
+												IconButton(
+													onClick = {
+														vm.removeCustomDomainCosmeticSelector(host, row.selector)
+														if (ruleDomain != host)
+															vm.removeCustomDomainCosmeticSelector(ruleDomain, row.selector)
+													},
+												) {
 													Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = ShieldRed, modifier = Modifier.size(19.dp))
 												}
 											} else {
@@ -1069,6 +1132,37 @@ fun HttpsModificationInspectorDialog(
 				}
 			}
 		}
+	}
+}
+
+internal fun rootDomainForCosmetic(rawHost: String): String {
+	val host = rawHost.trim().lowercase().trimEnd('.')
+	if (host.isEmpty() || !host.contains('.'))
+		return host
+	if (host.all { it.isDigit() || it == '.' } || host.contains(':'))
+		return host
+
+	val parts = host.split('.').filter { it.isNotEmpty() }
+	if (parts.size <= 2)
+		return host
+
+	val lastTwo = "${parts[parts.size - 2]}.${parts[parts.size - 1]}"
+	val multiLevelTlds = setOf(
+		"co.uk", "org.uk", "ac.uk", "gov.uk",
+		"com.ua", "org.ua", "net.ua", "in.ua", "kiev.ua",
+		"com.au", "net.au", "org.au",
+		"com.br", "net.br", "org.br",
+		"co.jp", "ne.jp", "or.jp",
+		"co.kr", "or.kr",
+		"com.cn", "net.cn", "org.cn",
+		"com.tr", "gen.tr", "org.tr",
+		"co.il", "co.in", "co.nz", "co.za",
+		"com.mx", "com.ar", "com.pl", "com.sg", "com.hk", "com.tw",
+	)
+	return if (multiLevelTlds.contains(lastTwo) && parts.size >= 3) {
+		"${parts[parts.size - 3]}.$lastTwo"
+	} else {
+		lastTwo
 	}
 }
 
@@ -1177,6 +1271,61 @@ private fun buildPickerBootstrapJs(): String {
 				return String(v).replace(/([^\w-])/g, '\\$1');
 			}
 
+			function buildFullXPath(el) {
+				var segs = [];
+				var cur = el;
+				while (cur && cur.nodeType === 1) {
+					var tag = (cur.tagName || '').toLowerCase();
+					var idx = 1;
+					var sib = cur.previousElementSibling;
+					while (sib) {
+						if ((sib.tagName || '').toLowerCase() === tag) idx++;
+						sib = sib.previousElementSibling;
+					}
+					var sameTagCount = idx;
+					var nextSib = cur.nextElementSibling;
+					while (nextSib) {
+						if ((nextSib.tagName || '').toLowerCase() === tag) sameTagCount++;
+						nextSib = nextSib.nextElementSibling;
+					}
+					segs.unshift(sameTagCount > 1 ? (tag + '[' + idx + ']') : tag);
+					cur = cur.parentElement;
+				}
+				return '/' + segs.join('/');
+			}
+
+			function buildStructuralCssPath(el) {
+				var segs = [];
+				var cur = el;
+				var depth = 0;
+				while (cur && cur.nodeType === 1 && depth < 12) {
+					var tag = (cur.tagName || '').toLowerCase();
+					if (tag === 'html') break;
+					if (tag === 'body') {
+						segs.unshift('body');
+						break;
+					}
+					var idx = 1;
+					var sib = cur.previousElementSibling;
+					while (sib) {
+						if ((sib.tagName || '').toLowerCase() === tag) idx++;
+						sib = sib.previousElementSibling;
+					}
+					var hasSame = idx > 1;
+					if (!hasSame) {
+						var ns = cur.nextElementSibling;
+						while (ns) {
+							if ((ns.tagName || '').toLowerCase() === tag) { hasSame = true; break; }
+							ns = ns.nextElementSibling;
+						}
+					}
+					segs.unshift(hasSame ? (tag + ':nth-of-type(' + idx + ')') : tag);
+					cur = cur.parentElement;
+					depth++;
+				}
+				return segs.join(' > ');
+			}
+
 			function buildCandidates(el) {
 				var out = [];
 				var seen = {};
@@ -1209,6 +1358,8 @@ private fun buildPickerBootstrapJs(): String {
 						add(tag + '[' + attrs[a] + '="' + val.replace(/"/g, '\\"') + '"]');
 					}
 				}
+				var structural = buildStructuralCssPath(el);
+				if (structural) add(structural);
 				if (el.parentElement) {
 					var p = el.parentElement;
 					var pTag = (p.tagName || '').toLowerCase();
@@ -1216,7 +1367,7 @@ private fun buildPickerBootstrapJs(): String {
 					if (pPrefix) add(pPrefix + ' > ' + tag);
 				}
 				add(tag);
-				return out.slice(0, 8);
+				return out.slice(0, 9);
 			}
 
 			function emitElement(el) {
@@ -1228,6 +1379,7 @@ private fun buildPickerBootstrapJs(): String {
 				var hasParent = !!(el.parentElement && el.parentElement !== document.body && el.parentElement !== document.documentElement);
 				var payload = {
 					label: '<' + tag + id + cls + '>',
+					xpath: buildFullXPath(el),
 					hasParent: hasParent,
 					candidates: buildCandidates(el)
 				};
@@ -1256,6 +1408,7 @@ private fun parsePickedElementPayload(raw: String): PickedElementInfo? {
 	return runCatching {
 		val obj = JSONObject(raw)
 		val label = obj.optString("label", "")
+		val xpath = obj.optString("xpath", "")
 		val hasParent = obj.optBoolean("hasParent", false)
 		val arr = obj.optJSONArray("candidates") ?: JSONArray()
 		val cands = ArrayList<PickedSelectorCandidate>(arr.length())
@@ -1266,7 +1419,7 @@ private fun parsePickedElementPayload(raw: String): PickedElementInfo? {
 			if (sel.isNotEmpty() && cnt > 0)
 				cands.add(PickedSelectorCandidate(sel, cnt))
 		}
-		PickedElementInfo(label, hasParent, cands)
+		PickedElementInfo(label, xpath, hasParent, cands)
 	}.getOrNull()
 }
 

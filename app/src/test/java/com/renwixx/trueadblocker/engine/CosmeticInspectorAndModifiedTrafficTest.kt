@@ -12,6 +12,7 @@ import com.renwixx.trueadblocker.data.MODE_WILDCARD
 import com.renwixx.trueadblocker.data.TrafficPipeline
 import com.renwixx.trueadblocker.data.TrafficSample
 import com.renwixx.trueadblocker.net.HtmlModificationStore
+import com.renwixx.trueadblocker.ui.rootDomainForCosmetic
 import com.renwixx.trueadblocker.ui.stripMetaCspForPreview
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -320,5 +321,15 @@ class CosmeticInspectorAndModifiedTrafficTest {
 		assertFalse(cleaned.contains("Content-Security-Policy"))
 		assertTrue(cleaned.contains("""<meta charset="utf-8">"""))
 		assertTrue(cleaned.contains("""<div class="ad">Banner</div>"""))
+	}
+
+	@Test
+	fun rootDomainForCosmeticNormalizesSubdomainsAndMultiLevelTlds() {
+		assertEquals("example.com", rootDomainForCosmetic("www.example.com"))
+		assertEquals("example.com", rootDomainForCosmetic("m.news.example.com"))
+		assertEquals("example.com", rootDomainForCosmetic("example.com"))
+		assertEquals("bbc.co.uk", rootDomainForCosmetic("www.news.bbc.co.uk"))
+		assertEquals("pravda.com.ua", rootDomainForCosmetic("m.pravda.com.ua"))
+		assertEquals("192.168.1.1", rootDomainForCosmetic("192.168.1.1"))
 	}
 }
