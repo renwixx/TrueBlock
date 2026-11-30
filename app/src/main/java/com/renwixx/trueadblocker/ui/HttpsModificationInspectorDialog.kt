@@ -183,6 +183,36 @@ fun HttpsModificationInspectorDialog(
 			.toList()
 	}
 
+	val paramRows = remember(record, entry.matchedRule, cfg.trackParamExceptions, host) {
+		val map = LinkedHashMap<String, String?>()
+		record?.removedParamDetails?.forEach { d ->
+			map[d.name.lowercase()] = d.originalValue
+		}
+		record?.removedParams?.forEach { p ->
+			val k = p.lowercase()
+			if (!map.containsKey(k))
+				map[k] = null
+		}
+		val strippedIdx = entry.matchedRule.indexOf("Stripped:")
+		if (strippedIdx >= 0) {
+			entry.matchedRule.substring(strippedIdx + 9)
+				.substringBefore(" • ")
+				.split(',')
+				.map { it.trim().lowercase() }
+				.filter { it.isNotEmpty() }
+				.forEach { k ->
+					if (!map.containsKey(k))
+						map[k] = null
+				}
+		}
+		cfg.trackParamExceptions[host]?.forEach { p ->
+			val k = p.lowercase()
+			if (!map.containsKey(k))
+				map[k] = null
+		}
+		map.entries.toList()
+	}
+
 	val effectivePreviewCss = remember(previewMode, focusedSelector, plan, candidateSelectorsForScan, domHits) {
 		buildPreviewOverlayCss(
 			mode = previewMode,
@@ -452,26 +482,103 @@ fun HttpsModificationInspectorDialog(
 											onCheckedChange = { enabled -> vm.setCosmeticGenericDisabledForHost(host, !enabled) },
 										)
 									}
+									HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+									Row(verticalAlignment = Alignment.CenterVertically) {
+										Column(modifier = Modifier.weight(1f)) {
+											Text(m.inspectorSiteTrackParams, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+											Text(m.inspectorSiteTrackParamsSub, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+										}
+										Spacer(Modifier.width(10.dp))
+										Switch(
+											checked = !cfg.isTrackParamDisabledForHost(host),
+											onCheckedChange = { enabled -> vm.setTrackParamDisabledForHost(host, !enabled) },
+										)
+									}
 								}
 							}
 
-							if (record != null && record.removedParams.isNotEmpty()) {
+							if (paramRows.isNotEmpty()) {
 								item {
+									val siteParamEx = cfg.trackParamExceptions[host].orEmpty()
+									val globalParamEx = cfg.trackParamExceptions["*"].orEmpty()
+									val isTrackDisabledSite = cfg.isTrackParamDisabledForHost(host)
 									Column(
 										modifier = Modifier
 											.fillMaxWidth()
 											.clip(RoundedCornerShape(12.dp))
-											.background(ShieldAmber.copy(alpha = 0.1f))
+											.background(ShieldAmber.copy(alpha = 0.08f))
 											.border(1.dp, ShieldAmber.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
 											.padding(12.dp),
+										verticalArrangement = Arrangement.spacedBy(8.dp),
 									) {
 										Text(m.inspectorRemovedParams, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = ShieldAmber)
-										Spacer(Modifier.height(4.dp))
-										Text(
-											text = record.removedParams.joinToString(", "),
-											fontSize = 12.sp,
-											fontFamily = FontFamily.Monospace,
-										)
+										for ((idx, pair) in paramRows.withIndex()) {
+											val paramName = pair.key
+											val origVal = pair.value
+											val isExSite = siteParamEx.contains(paramName)
+											val isExGlobal = globalParamEx.contains(paramName)
+											if (idx > 0)
+												HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+											Column(modifier = Modifier.fillMaxWidth()) {
+												Row(verticalAlignment = Alignment.CenterVertically) {
+													Column(modifier = Modifier.weight(1f)) {
+														Text(
+															text = paramName,
+															fontSize = 13.sp,
+															fontFamily = FontFamily.Monospace,
+															fontWeight = FontWeight.SemiBold,
+															color = if (!isTrackDisabledSite && !isExSite && !isExGlobal) {
+																MaterialTheme.colorScheme.onSurface
+															} else {
+																MaterialTheme.colorScheme.onSurfaceVariant
+															},
+														)
+														if (origVal != null) {
+															Text(
+																text = "${m.inspectorOriginalValue}: ${origVal.ifEmpty { m.inspectorEmptyValue }}",
+																fontSize = 11.5.sp,
+																fontFamily = FontFamily.Monospace,
+																color = MaterialTheme.colorScheme.onSurfaceVariant,
+																maxLines = 2,
+																overflow = TextOverflow.Ellipsis,
+															)
+														}
+														if (isExGlobal || isExSite) {
+															Text(
+																text = if (isExGlobal) m.inspectorDisabledGlobal else m.inspectorDisabledSite,
+																fontSize = 10.5.sp,
+																color = ShieldGreen,
+															)
+														}
+													}
+													Spacer(Modifier.width(8.dp))
+													Switch(
+														checked = !isExSite && !isExGlobal,
+														enabled = !isTrackDisabledSite,
+														onCheckedChange = { wantStrip ->
+															if (wantStrip) {
+																if (isExSite)
+																	vm.setTrackParamException(host, paramName, false)
+																if (isExGlobal)
+																	vm.setTrackParamException("*", paramName, false)
+															} else {
+																vm.setTrackParamException(host, paramName, true)
+															}
+														},
+													)
+												}
+												Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+													TextButton(
+														onClick = { vm.setTrackParamException("*", paramName, !isExGlobal) },
+													) {
+														Text(
+															text = if (isExGlobal) m.inspectorEnableGlobal else m.inspectorDisableGlobal,
+															fontSize = 11.sp,
+														)
+													}
+												}
+											}
+										}
 									}
 								}
 							}

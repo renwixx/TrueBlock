@@ -1027,4 +1027,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			cfg.copy(customDomainCosmeticSelectors = curMap)
 		}
 	}
+
+	fun setTrackParamDisabledForHost(rawHost: String, isDisabled: Boolean) {
+		val host = rawHost.trim().lowercase().trimEnd('.')
+		if (host.isEmpty())
+			return
+		prefs.update { cfg ->
+			val next = if (isDisabled) cfg.trackParamDisabledDomains + host else cfg.trackParamDisabledDomains - host
+			cfg.copy(trackParamDisabledDomains = next)
+		}
+	}
+
+	fun setTrackParamException(scopeHost: String, rawParam: String, isExcluded: Boolean) {
+		val key = scopeHost.trim().lowercase().trimEnd('.')
+		val param = rawParam.trim().lowercase()
+		if (key.isEmpty() || param.isEmpty())
+			return
+		prefs.update { cfg ->
+			val curMap = cfg.trackParamExceptions.toMutableMap()
+			val curSet = curMap[key]?.toMutableSet() ?: LinkedHashSet()
+			if (isExcluded) curSet.add(param) else curSet.remove(param)
+			if (curSet.isEmpty()) curMap.remove(key) else curMap[key] = curSet
+			cfg.copy(trackParamExceptions = curMap)
+		}
+	}
 }

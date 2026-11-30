@@ -10,6 +10,7 @@ import com.renwixx.trueadblocker.data.TrafficPipeline
 import com.renwixx.trueadblocker.data.TrafficSample
 import com.renwixx.trueadblocker.engine.PrivacySanitizer
 import com.renwixx.trueadblocker.engine.RuleEngine
+import com.renwixx.trueadblocker.engine.StrippedParamDetail
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -530,15 +531,24 @@ class MitmProxy(
 				var effectivePath = rawPathAndQuery
 				var sanitizedNote = ""
 				var removedParams: List<String> = emptyList()
-				if (!verdict.isBlocked && !isWs && cfg.isRemoveTrackParams && rawPathAndQuery.contains('?')) {
+				var removedParamDetails: List<StrippedParamDetail> = emptyList()
+				if (
+					!verdict.isBlocked &&
+					!isWs &&
+					cfg.isRemoveTrackParams &&
+					!cfg.isTrackParamDisabledForHost(host) &&
+					rawPathAndQuery.contains('?')
+				) {
 					val san = PrivacySanitizer.sanitizePathAndQuery(
 						pathAndQuery = rawPathAndQuery,
 						userRulesText = cfg.trackedParamRules,
 						extraExactParams = _engine.listRemoveParams(),
+						excludedParams = cfg.excludedTrackParamsForHost(host),
 					)
 					if (san.removedParams.isNotEmpty()) {
 						effectivePath = san.cleanedPathAndQuery
 						removedParams = san.removedParams
+						removedParamDetails = san.removedDetails
 						_traffic.pushRemovedParams(host, san.removedParams)
 						sanitizedNote = "Stripped: ${san.removedParams.joinToString(", ")}"
 					}
@@ -823,6 +833,7 @@ class MitmProxy(
 						domainSelectors = cosmeticPlan?.let { it.activeDomainSelectors + it.activeCustomDomainSelectors }.orEmpty(),
 						genericSelectors = cosmeticPlan?.activeGenericSelectors.orEmpty(),
 						removedParams = removedParams,
+						removedParamDetails = removedParamDetails,
 						isCustomCssApplied = cosmeticPlan?.customCss?.isNotEmpty() == true,
 					)
 				}

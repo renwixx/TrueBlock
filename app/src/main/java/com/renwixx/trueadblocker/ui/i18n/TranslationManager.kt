@@ -174,6 +174,10 @@ data class MainStrings(
 	val inspectorElementsUnit: String = "el.",
 	val inspectorDisabledGlobal: String = "Off globally",
 	val inspectorDisabledSite: String = "Off on site",
+	val inspectorSiteTrackParams: String = "Strip tracking parameters on this site",
+	val inspectorSiteTrackParamsSub: String = "Disable if URL parameters are required here",
+	val inspectorOriginalValue: String = "Original value",
+	val inspectorEmptyValue: String = "(empty)",
 )
 
 @Immutable

@@ -1,5 +1,7 @@
 package com.renwixx.trueadblocker.net
 
+import com.renwixx.trueadblocker.engine.StrippedParamDetail
+
 data class HtmlModificationRecord(
 	val target: String,
 	val host: String,
@@ -10,6 +12,7 @@ data class HtmlModificationRecord(
 	val matchedGenericSelectors: List<String>,
 	val totalGenericCount: Int,
 	val removedParams: List<String>,
+	val removedParamDetails: List<StrippedParamDetail> = emptyList(),
 	val isCustomCssApplied: Boolean,
 )
 
@@ -32,6 +35,7 @@ object HtmlModificationStore {
 		domainSelectors: List<String>,
 		genericSelectors: List<String>,
 		removedParams: List<String>,
+		removedParamDetails: List<StrippedParamDetail> = emptyList(),
 		isCustomCssApplied: Boolean,
 		ts: Long = System.currentTimeMillis(),
 	) {
@@ -56,6 +60,7 @@ object HtmlModificationStore {
 			matchedGenericSelectors = matchedGeneric,
 			totalGenericCount = genericSelectors.size,
 			removedParams = removedParams,
+			removedParamDetails = removedParamDetails,
 			isCustomCssApplied = isCustomCssApplied,
 		)
 		synchronized(_lock) {

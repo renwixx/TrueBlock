@@ -219,4 +219,52 @@ class CosmeticInspectorAndModifiedTrafficTest {
 		assertTrue(rows[0].isModified)
 		assertFalse(rows[0].isBlocked)
 	}
+
+	@Test
+	fun privacySanitizerCapturesOriginalValuesAndRespectsPerSiteParamExceptions() = runBlocking {
+		val url = "/search?q=cats&si=abc%20123&utm_source=promo&fbclid="
+		val full = PrivacySanitizer.sanitizePathAndQuery(
+			pathAndQuery = url,
+			userRulesText = "utm_*, fbclid, si",
+		)
+		assertEquals("/search?q=cats", full.cleanedPathAndQuery)
+		assertEquals(
+			listOf(
+				StrippedParamDetail("si", "abc 123"),
+				StrippedParamDetail("utm_source", "promo"),
+				StrippedParamDetail("fbclid", ""),
+			),
+			full.removedDetails,
+		)
+
+		val withEx = PrivacySanitizer.sanitizePathAndQuery(
+			pathAndQuery = url,
+			userRulesText = "utm_*, fbclid, si",
+			excludedParams = setOf("si"),
+		)
+		assertEquals("/search?q=cats&si=abc%20123", withEx.cleanedPathAndQuery)
+		assertEquals(listOf("utm_source", "fbclid"), withEx.removedParams)
+
+		val prefs = AppPrefs(ctx)
+		prefs.update {
+			it.copy(
+				trackParamDisabledDomains = setOf("shop.example.com"),
+				trackParamExceptions = mapOf(
+					"video.example.com" to setOf("si"),
+					"*" to setOf("ref"),
+				),
+			)
+		}
+		val reloaded = AppPrefs(ctx).state.value
+		assertTrue(reloaded.isTrackParamDisabledForHost("m.shop.example.com"))
+		assertFalse(reloaded.isTrackParamDisabledForHost("video.example.com"))
+		assertEquals(setOf("si", "ref"), reloaded.excludedTrackParamsForHost("cdn.video.example.com"))
+		assertEquals(setOf("ref"), reloaded.excludedTrackParamsForHost("other.org"))
+
+		val json = prefs.exportJson(db)
+		prefs.update { it.copy(trackParamDisabledDomains = emptySet(), trackParamExceptions = emptyMap()) }
+		prefs.importJson(json, db)
+		assertTrue(prefs.state.value.isTrackParamDisabledForHost("shop.example.com"))
+		assertEquals(setOf("si", "ref"), prefs.state.value.excludedTrackParamsForHost("video.example.com"))
+	}
 }

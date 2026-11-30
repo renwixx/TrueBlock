@@ -6,9 +6,15 @@ import java.net.URLDecoder
 import java.nio.charset.Charset
 import java.util.zip.GZIPInputStream
 
+data class StrippedParamDetail(
+	val name: String,
+	val originalValue: String,
+)
+
 data class SanitizeOutcome(
 	val cleanedPathAndQuery: String,
 	val removedParams: List<String>,
+	val removedDetails: List<StrippedParamDetail> = emptyList(),
 )
 
 private class CompiledParamMatcher(
@@ -28,10 +34,11 @@ object PrivacySanitizer {
 		pathAndQuery: String,
 		userRulesText: String,
 		extraExactParams: Set<String> = emptySet(),
+		excludedParams: Set<String> = emptySet(),
 	): SanitizeOutcome {
 		val qIdx = pathAndQuery.indexOf('?')
 		if (qIdx < 0 || qIdx == pathAndQuery.length - 1)
-			return SanitizeOutcome(pathAndQuery, emptyList())
+			return SanitizeOutcome(pathAndQuery, emptyList(), emptyList())
 
 		val pathPart = pathAndQuery.substring(0, qIdx)
 		val afterQ = pathAndQuery.substring(qIdx + 1)
@@ -40,10 +47,11 @@ object PrivacySanitizer {
 		val fragPart = if (hashIdx >= 0) afterQ.substring(hashIdx) else ""
 
 		if (queryStr.isEmpty() || isCryptographicallySignedQuery(queryStr))
-			return SanitizeOutcome(pathAndQuery, emptyList())
+			return SanitizeOutcome(pathAndQuery, emptyList(), emptyList())
 
 		val matcher = getOrCompile(userRulesText)
 		var removed: ArrayList<String>? = null
+		var removedDetails: ArrayList<StrippedParamDetail>? = null
 		val keptSegments = ArrayList<String>(8)
 
 		var start = 0
@@ -56,6 +64,7 @@ object PrivacySanitizer {
 			if (seg.isNotEmpty()) {
 				val eqIdx = seg.indexOf('=')
 				val rawKey = if (eqIdx >= 0) seg.substring(0, eqIdx) else seg
+				val rawVal = if (eqIdx >= 0) seg.substring(eqIdx + 1) else ""
 				val decodedKey = if (rawKey.contains('%')) {
 					runCatching { URLDecoder.decode(rawKey, "UTF-8") }.getOrDefault(rawKey)
 				} else {
@@ -63,10 +72,18 @@ object PrivacySanitizer {
 				}
 				val keyLower = decodedKey.trim().lowercase()
 
-				if (keyLower.isNotEmpty() && isTrackingParam(keyLower, matcher, extraExactParams)) {
+				if (keyLower.isNotEmpty() && !excludedParams.contains(keyLower) && isTrackingParam(keyLower, matcher, extraExactParams)) {
 					if (removed == null)
 						removed = ArrayList(4)
+					if (removedDetails == null)
+						removedDetails = ArrayList(4)
 					removed.add(keyLower)
+					val decodedVal = if (rawVal.contains('%') || rawVal.contains('+')) {
+						runCatching { URLDecoder.decode(rawVal, "UTF-8") }.getOrDefault(rawVal)
+					} else {
+						rawVal
+					}
+					removedDetails.add(StrippedParamDetail(name = keyLower, originalValue = decodedVal.take(256)))
 				} else {
 					keptSegments.add(seg)
 				}
@@ -77,7 +94,7 @@ object PrivacySanitizer {
 			start = ampIdx + 1
 		}
 
-		val remList = removed ?: return SanitizeOutcome(pathAndQuery, emptyList())
+		val remList = removed ?: return SanitizeOutcome(pathAndQuery, emptyList(), emptyList())
 		val rebuilt = buildString(pathAndQuery.length) {
 			append(pathPart)
 			if (keptSegments.isNotEmpty()) {
@@ -91,7 +108,7 @@ object PrivacySanitizer {
 			append(fragPart)
 		}
 
-		return SanitizeOutcome(rebuilt, remList)
+		return SanitizeOutcome(rebuilt, remList, removedDetails.orEmpty())
 	}
 
 	// Preserves signed URLs (AWS SigV4/V2, GCS, Azure SAS, CloudFront) where stripping params invalidates HMAC/RSA signatures

@@ -160,6 +160,8 @@ data class AppConfig(
 	val maxCnameDepth: Int = 8,
 	val isRemoveTrackParams: Boolean = true,
 	val trackedParamRules: String = DEFAULT_TRACKING_PARAM_RULES,
+	val trackParamDisabledDomains: Set<String> = emptySet(),
+	val trackParamExceptions: Map<String, Set<String>> = emptyMap(),
 	val isCosmeticFiltering: Boolean = true,
 	val maxGenericCosmeticSelectors: Int = 1200,
 	val customCosmeticCss: String = "",
@@ -229,6 +231,28 @@ data class AppConfig(
 
 	fun isCosmeticGenericDisabledForHost(rawHost: String): Boolean {
 		return matchesHostOrParent(rawHost, cosmeticGenericDisabledDomains)
+	}
+
+	fun isTrackParamDisabledForHost(rawHost: String): Boolean {
+		return matchesHostOrParent(rawHost, trackParamDisabledDomains)
+	}
+
+	fun excludedTrackParamsForHost(rawHost: String): Set<String> {
+		if (trackParamExceptions.isEmpty())
+			return emptySet()
+		val out = HashSet<String>()
+		trackParamExceptions["*"]?.forEach { out.add(it.lowercase()) }
+		val host = rawHost.trim().lowercase().trimEnd('.')
+		if (host.isNotEmpty()) {
+			trackParamExceptions[host]?.forEach { out.add(it.lowercase()) }
+			var dot = host.indexOf('.')
+			while (dot >= 0 && dot + 1 < host.length) {
+				val parent = host.substring(dot + 1)
+				trackParamExceptions[parent]?.forEach { out.add(it.lowercase()) }
+				dot = host.indexOf('.', dot + 1)
+			}
+		}
+		return out
 	}
 
 	fun matchesHostOrParent(rawHost: String, domains: Set<String>): Boolean {
@@ -368,6 +392,7 @@ class AppPrefs(ctx: Context) {
 
 		val parsedCosmeticExceptions = parseStringSetMapJson(_sp.getString("cosmetic_selector_exceptions_json", "{}") ?: "{}")
 		val parsedCustomDomainSelectors = parseStringSetMapJson(_sp.getString("custom_domain_cosmetic_selectors_json", "{}") ?: "{}")
+		val parsedTrackParamExceptions = parseStringSetMapJson(_sp.getString("track_param_exceptions_json", "{}") ?: "{}")
 
 		val legacyOled = _sp.getBoolean("is_pure_oled", true)
 		val loadedThemeMode = if (_sp.contains("theme_mode")) {
@@ -387,6 +412,8 @@ class AppPrefs(ctx: Context) {
 			isRemoveTrackParams = _sp.getBoolean("is_remove_track_params", true),
 			trackedParamRules = _sp.getString("tracked_param_rules", DEFAULT_TRACKING_PARAM_RULES)
 				?: DEFAULT_TRACKING_PARAM_RULES,
+			trackParamDisabledDomains = _sp.getStringSet("track_param_disabled_domains", emptySet())?.toSet() ?: emptySet(),
+			trackParamExceptions = parsedTrackParamExceptions,
 			isCosmeticFiltering = _sp.getBoolean("is_cosmetic_filtering", true),
 			maxGenericCosmeticSelectors = _sp.getInt("max_cosmetic_selectors", 1200),
 			customCosmeticCss = _sp.getString("custom_cosmetic_css", "") ?: "",
@@ -466,6 +493,10 @@ class AppPrefs(ctx: Context) {
 			if (next.maxCnameDepth != prev.maxCnameDepth) ed.putInt("max_cname_depth", next.maxCnameDepth)
 			if (next.isRemoveTrackParams != prev.isRemoveTrackParams) ed.putBoolean("is_remove_track_params", next.isRemoveTrackParams)
 			if (next.trackedParamRules != prev.trackedParamRules) ed.putString("tracked_param_rules", next.trackedParamRules)
+			if (next.trackParamDisabledDomains != prev.trackParamDisabledDomains) ed.putStringSet("track_param_disabled_domains", next.trackParamDisabledDomains)
+			if (next.trackParamExceptions != prev.trackParamExceptions) {
+				ed.putString("track_param_exceptions_json", encodeStringSetMapJson(next.trackParamExceptions))
+			}
 			if (next.isCosmeticFiltering != prev.isCosmeticFiltering) ed.putBoolean("is_cosmetic_filtering", next.isCosmeticFiltering)
 			if (next.maxGenericCosmeticSelectors != prev.maxGenericCosmeticSelectors) ed.putInt("max_cosmetic_selectors", next.maxGenericCosmeticSelectors)
 			if (next.customCosmeticCss != prev.customCosmeticCss) ed.putString("custom_cosmetic_css", next.customCosmeticCss)
@@ -581,6 +612,8 @@ class AppPrefs(ctx: Context) {
 				settingsObj.put("maxCnameDepth", cfg.maxCnameDepth)
 				settingsObj.put("isRemoveTrackParams", cfg.isRemoveTrackParams)
 				settingsObj.put("trackedParamRules", cfg.trackedParamRules)
+				settingsObj.put("trackParamDisabledDomains", JSONArray(cfg.trackParamDisabledDomains.toList()))
+				settingsObj.put("trackParamExceptions", stringSetMapToJsonObject(cfg.trackParamExceptions))
 				settingsObj.put("isCosmeticFiltering", cfg.isCosmeticFiltering)
 				settingsObj.put("maxGenericCosmeticSelectors", cfg.maxGenericCosmeticSelectors)
 				settingsObj.put("customCosmeticCss", cfg.customCosmeticCss)
@@ -783,6 +816,9 @@ class AppPrefs(ctx: Context) {
 						maxCnameDepth = s.optInt("maxCnameDepth", next.maxCnameDepth),
 						isRemoveTrackParams = s.optBoolean("isRemoveTrackParams", next.isRemoveTrackParams),
 						trackedParamRules = s.optString("trackedParamRules", next.trackedParamRules),
+						trackParamDisabledDomains = readSet("trackParamDisabledDomains") ?: next.trackParamDisabledDomains,
+						trackParamExceptions = s.optJSONObject("trackParamExceptions")?.let { parseStringSetMapJsonObj(it) }
+							?: next.trackParamExceptions,
 						isCosmeticFiltering = s.optBoolean("isCosmeticFiltering", next.isCosmeticFiltering),
 						maxGenericCosmeticSelectors = s.optInt("maxGenericCosmeticSelectors", next.maxGenericCosmeticSelectors),
 						customCosmeticCss = s.optString("customCosmeticCss", next.customCosmeticCss),
