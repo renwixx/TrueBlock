@@ -693,6 +693,7 @@ fun ActivityScreen(vm: MainViewModel) {
 		vm.updateActivityFilter { it.copy(selectedHttpsDomain = "") }
 	}
 
+	Box(modifier = Modifier.fillMaxSize()) {
 	Column(modifier = Modifier.fillMaxSize()) {
 		ScreenHeader(title = m.activityTitle) {
 			if (filter.viewMode == ACTIVITY_MODE_HTTPS_URLS) {
@@ -1144,6 +1145,7 @@ fun ActivityScreen(vm: MainViewModel) {
 			entry = modEntry,
 			onDismiss = { inspectedModEntry = null },
 		)
+	}
 	}
 
 	ruleEditorTarget?.let { (prefill, isAllowPrefill) ->

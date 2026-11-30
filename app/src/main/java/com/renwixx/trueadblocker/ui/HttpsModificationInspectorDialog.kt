@@ -6,14 +6,17 @@ import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,10 +24,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -76,15 +77,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.renwixx.trueadblocker.net.HtmlModificationStore
 import com.renwixx.trueadblocker.ui.i18n.tr
 import com.renwixx.trueadblocker.ui.theme.ShieldAmber
 import com.renwixx.trueadblocker.ui.theme.ShieldGreen
 import com.renwixx.trueadblocker.ui.theme.ShieldRed
+import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val PREVIEW_MODE_AFTER = 0
 private const val PREVIEW_MODE_HIGHLIGHT = 1
@@ -170,6 +172,8 @@ fun HttpsModificationInspectorDialog(
 	var domHits by remember { mutableStateOf<Map<String, DomSelectorHit>>(emptyMap()) }
 	var webViewRef by remember { mutableStateOf<WebView?>(null) }
 	var isWebLoaded by remember { mutableStateOf(false) }
+	val isNetworkFilterOn = remember { AtomicBoolean(false) }
+	var loadedWithNetworkFilter by remember { mutableStateOf(false) }
 
 	// uBlock-style element picker state
 	var pickedInfo by remember { mutableStateOf<PickedElementInfo?>(null) }
@@ -295,6 +299,23 @@ fun HttpsModificationInspectorDialog(
 		matchedRulesOnPage.any { !siteEx.contains(it) && !globalEx.contains(it) }
 	}
 
+	LaunchedEffect(previewMode, webViewRef, hasHtmlSnapshot) {
+		val wantNetFilter = previewMode == PREVIEW_MODE_AFTER
+		isNetworkFilterOn.set(wantNetFilter)
+		val wv = webViewRef ?: return@LaunchedEffect
+		if (hasHtmlSnapshot && wantNetFilter != loadedWithNetworkFilter) {
+			loadedWithNetworkFilter = wantNetFilter
+			isWebLoaded = false
+			wv.loadDataWithBaseURL(
+				record!!.url,
+				previewHtml,
+				"text/html",
+				"utf-8",
+				null,
+			)
+		}
+	}
+
 	LaunchedEffect(
 		isWebLoaded,
 		previewMode,
@@ -327,6 +348,10 @@ fun HttpsModificationInspectorDialog(
 		wv.evaluateJavascript(scanJs) { rawJson ->
 			domHits = parseDomScanResult(rawJson)
 		}
+		delay(1200L)
+		wv.evaluateJavascript(scanJs) { rawJson ->
+			domHits = parseDomScanResult(rawJson)
+		}
 	}
 
 	DisposableEffect(Unit) {
@@ -339,21 +364,14 @@ fun HttpsModificationInspectorDialog(
 		}
 	}
 
-	Dialog(
-		onDismissRequest = onDismiss,
-		properties = DialogProperties(
-			usePlatformDefaultWidth = false,
-			decorFitsSystemWindows = false,
-		),
+	BackHandler(onBack = onDismiss)
+
+	Surface(
+		color = MaterialTheme.colorScheme.background,
+		modifier = Modifier
+			.fillMaxSize()
+			.imePadding(),
 	) {
-		Surface(
-			color = MaterialTheme.colorScheme.background,
-			modifier = Modifier
-				.fillMaxSize()
-				.statusBarsPadding()
-				.navigationBarsPadding()
-				.imePadding(),
-		) {
 			Column(modifier = Modifier.fillMaxSize()) {
 				Row(
 					verticalAlignment = Alignment.CenterVertically,
@@ -588,6 +606,41 @@ fun HttpsModificationInspectorDialog(
 										)
 
 										webViewClient = object : WebViewClient() {
+											override fun shouldInterceptRequest(
+												view: WebView?,
+												request: WebResourceRequest?,
+											): WebResourceResponse? {
+												if (!isNetworkFilterOn.get() || request == null)
+													return super.shouldInterceptRequest(view, request)
+												val uri = request.url ?: return null
+												val reqHost = uri.host?.lowercase() ?: return null
+												val fullUrl = uri.toString()
+												val rawPath = uri.encodedPath.orEmpty().ifEmpty { "/" }
+												val rawQuery = uri.encodedQuery
+												val pathAndQuery = if (rawQuery != null) "$rawPath?$rawQuery" else rawPath
+												val isThirdParty = !reqHost.equals(host, ignoreCase = true) &&
+													!reqHost.endsWith(".$ruleDomain", ignoreCase = true)
+												val isBlocked = vm.engine.matchDns(reqHost).isBlocked ||
+													vm.engine.matchUrl(
+														fullUrl = fullUrl,
+														rawHost = reqHost,
+														pathAndQuery = pathAndQuery,
+														isWebSocket = false,
+														isThirdParty = isThirdParty,
+													).isBlocked
+												if (isBlocked) {
+													return WebResourceResponse(
+														"text/plain",
+														"utf-8",
+														200,
+														"OK",
+														emptyMap(),
+														ByteArrayInputStream(ByteArray(0)),
+													)
+												}
+												return super.shouldInterceptRequest(view, request)
+											}
+
 											override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
 												return true
 											}
@@ -622,133 +675,56 @@ fun HttpsModificationInspectorDialog(
 								},
 							)
 
-							// uBlock-style Picker Drawer below WebView
+							// uBlock-style Picker Drawer below WebView (Save button pinned in top header so keyboard never hides it)
 							if (previewMode == PREVIEW_MODE_PICK && pickedInfo != null) {
 								val info = pickedInfo!!
 								Column(
 									modifier = Modifier
 										.fillMaxWidth()
-										.heightIn(max = 280.dp)
+										.heightIn(max = 260.dp)
 										.background(MaterialTheme.colorScheme.surface)
 										.border(1.dp, accent.copy(alpha = 0.5f))
 										.verticalScroll(rememberScrollState())
-										.padding(horizontal = 12.dp, vertical = 8.dp),
+										.padding(horizontal = 10.dp, vertical = 6.dp),
 									verticalArrangement = Arrangement.spacedBy(6.dp),
 								) {
-									Row(verticalAlignment = Alignment.CenterVertically) {
-										Text(
-											text = info.label,
-											fontSize = 12.sp,
-											fontFamily = FontFamily.Monospace,
-											fontWeight = FontWeight.SemiBold,
-											color = accent,
-											maxLines = 1,
-											overflow = TextOverflow.Ellipsis,
-											modifier = Modifier.weight(1f),
-										)
-										if (info.hasParent) {
-											TextButton(
-												onClick = {
-													webViewRef?.evaluateJavascript("window.__tbPickParent && window.__tbPickParent();", null)
-												},
-											) {
-												Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(15.dp))
-												Spacer(Modifier.width(3.dp))
-												Text(m.inspectorPickParent, fontSize = 11.5.sp)
-											}
-										}
-										IconButton(
-											onClick = {
-												pickedInfo = null
-												pickerSelectorText = ""
-												isPickerPreviewHide = false
-											},
-											modifier = Modifier.size(28.dp),
-										) {
-											Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-										}
-									}
-
-									if (info.xpath.isNotEmpty()) {
-										Column(
-											modifier = Modifier
-												.fillMaxWidth()
-												.clip(RoundedCornerShape(8.dp))
-												.background(MaterialTheme.colorScheme.background)
-												.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-												.padding(horizontal = 8.dp, vertical = 5.dp),
-										) {
+									Row(
+										verticalAlignment = Alignment.CenterVertically,
+										horizontalArrangement = Arrangement.spacedBy(4.dp),
+									) {
+										Column(modifier = Modifier.weight(1f)) {
 											Text(
-												text = "XPath",
-												fontSize = 10.sp,
+												text = info.label,
+												fontSize = 11.5.sp,
+												fontFamily = FontFamily.Monospace,
 												fontWeight = FontWeight.SemiBold,
-												color = MaterialTheme.colorScheme.onSurfaceVariant,
+												color = accent,
+												maxLines = 1,
+												overflow = TextOverflow.Ellipsis,
 											)
 											Text(
-												text = info.xpath,
-												fontSize = 11.sp,
+												text = "*.$ruleDomain",
+												fontSize = 10.sp,
 												fontFamily = FontFamily.Monospace,
-												color = MaterialTheme.colorScheme.onSurface,
-												maxLines = 3,
+												color = MaterialTheme.colorScheme.onSurfaceVariant,
+												maxLines = 1,
 												overflow = TextOverflow.Ellipsis,
 											)
 										}
-									}
-
-									if (info.candidates.isNotEmpty()) {
-										Row(
-											horizontalArrangement = Arrangement.spacedBy(6.dp),
-											modifier = Modifier
-												.fillMaxWidth()
-												.horizontalScroll(rememberScrollState()),
-										) {
-											for (cand in info.candidates) {
-												FilterChip(
-													selected = pickerSelectorText == cand.selector,
-													onClick = { pickerSelectorText = cand.selector },
-													label = {
-														Text(
-															text = "${cand.selector} (${cand.count})",
-															fontSize = 11.sp,
-															fontFamily = FontFamily.Monospace,
-															maxLines = 1,
-															softWrap = false,
-														)
-													},
-												)
+										if (info.hasParent) {
+											IconButton(
+												onClick = {
+													webViewRef?.evaluateJavascript("window.__tbPickParent && window.__tbPickParent();", null)
+												},
+												modifier = Modifier.size(32.dp),
+											) {
+												Icon(Icons.Default.ArrowUpward, contentDescription = m.inspectorPickParent, tint = accent, modifier = Modifier.size(18.dp))
 											}
 										}
-									}
-
-									OutlinedTextField(
-										value = pickerSelectorText,
-										onValueChange = { pickerSelectorText = it },
-										singleLine = true,
-										placeholder = { Text(m.inspectorAddSelectorHint, fontSize = 12.sp) },
-										modifier = Modifier.fillMaxWidth(),
-									)
-
-									Row(
-										horizontalArrangement = Arrangement.spacedBy(8.dp),
-										verticalAlignment = Alignment.CenterVertically,
-										modifier = Modifier.fillMaxWidth(),
-									) {
-										FilterChip(
-											selected = isPickerPreviewHide,
-											onClick = { isPickerPreviewHide = !isPickerPreviewHide },
-											label = { Text(m.inspectorPickPreviewHide, fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
-										)
-										Text(
-											text = "*.$ruleDomain",
-											fontSize = 10.5.sp,
-											fontFamily = FontFamily.Monospace,
-											color = MaterialTheme.colorScheme.onSurfaceVariant,
-											maxLines = 1,
-											overflow = TextOverflow.Ellipsis,
-											modifier = Modifier.weight(1f),
-										)
 										Button(
 											enabled = pickerSelectorText.trim().isNotEmpty(),
+											contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+											modifier = Modifier.height(32.dp),
 											onClick = {
 												val sel = pickerSelectorText.trim()
 												if (sel.isNotEmpty()) {
@@ -761,11 +737,74 @@ fun HttpsModificationInspectorDialog(
 												}
 											},
 										) {
-											Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+											Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
 											Spacer(Modifier.width(4.dp))
-											Text(m.inspectorPickSave, fontSize = 12.sp, maxLines = 1, softWrap = false)
+											Text(m.inspectorPickSave, fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+										}
+										IconButton(
+											onClick = {
+												pickedInfo = null
+												pickerSelectorText = ""
+												isPickerPreviewHide = false
+											},
+											modifier = Modifier.size(30.dp),
+										) {
+											Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
 										}
 									}
+
+									if (info.xpath.isNotEmpty()) {
+										Text(
+											text = "XPath: ${info.xpath}",
+											fontSize = 10.5.sp,
+											fontFamily = FontFamily.Monospace,
+											color = MaterialTheme.colorScheme.onSurfaceVariant,
+											maxLines = 2,
+											overflow = TextOverflow.Ellipsis,
+											modifier = Modifier
+												.fillMaxWidth()
+												.clip(RoundedCornerShape(6.dp))
+												.background(MaterialTheme.colorScheme.background)
+												.padding(horizontal = 8.dp, vertical = 4.dp),
+										)
+									}
+
+									Row(
+										horizontalArrangement = Arrangement.spacedBy(6.dp),
+										verticalAlignment = Alignment.CenterVertically,
+										modifier = Modifier
+											.fillMaxWidth()
+											.horizontalScroll(rememberScrollState()),
+									) {
+										FilterChip(
+											selected = isPickerPreviewHide,
+											onClick = { isPickerPreviewHide = !isPickerPreviewHide },
+											label = { Text(m.inspectorPickPreviewHide, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+										)
+										for (cand in info.candidates) {
+											FilterChip(
+												selected = pickerSelectorText == cand.selector,
+												onClick = { pickerSelectorText = cand.selector },
+												label = {
+													Text(
+														text = "${cand.selector} (${cand.count})",
+														fontSize = 11.sp,
+														fontFamily = FontFamily.Monospace,
+														maxLines = 1,
+														softWrap = false,
+													)
+												},
+											)
+										}
+									}
+
+									OutlinedTextField(
+										value = pickerSelectorText,
+										onValueChange = { pickerSelectorText = it },
+										singleLine = true,
+										placeholder = { Text(m.inspectorAddSelectorHint, fontSize = 12.sp) },
+										modifier = Modifier.fillMaxWidth(),
+									)
 								}
 							}
 						}
@@ -1132,7 +1171,6 @@ fun HttpsModificationInspectorDialog(
 				}
 			}
 		}
-	}
 }
 
 internal fun rootDomainForCosmetic(rawHost: String): String {
@@ -1213,9 +1251,8 @@ private fun buildApplyModeJs(
 			if (mode === $PREVIEW_MODE_AFTER) {
 				for (var i = 0; i < sels.length; i++) {
 					try {
-						if (document.querySelector(sels[i])) {
-							rules.push(sels[i] + '{display:none!important;visibility:hidden!important;}');
-						}
+						document.querySelector(sels[i]);
+						rules.push(sels[i] + '{display:none!important;visibility:hidden!important;}');
 					} catch(e) {}
 				}
 				if (customCss) rules.push(customCss);
@@ -1233,9 +1270,8 @@ private fun buildApplyModeJs(
 				} else {
 					for (var j = 0; j < sels.length; j++) {
 						try {
-							if (document.querySelector(sels[j])) {
-								rules.push(sels[j] + '{outline:3px solid #FF4757!important;outline-offset:-2px!important;box-shadow:inset 0 0 0 9999px rgba(245,166,35,0.34)!important;}');
-							}
+							document.querySelector(sels[j]);
+							rules.push(sels[j] + '{outline:3px solid #FF4757!important;outline-offset:-2px!important;box-shadow:inset 0 0 0 9999px rgba(245,166,35,0.34)!important;}');
 						} catch(e) {}
 					}
 				}
