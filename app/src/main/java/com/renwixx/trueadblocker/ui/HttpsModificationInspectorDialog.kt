@@ -1,12 +1,16 @@
 package com.renwixx.trueadblocker.ui
 
 import android.annotation.SuppressLint
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,19 +24,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -69,14 +79,27 @@ import com.renwixx.trueadblocker.ui.theme.ShieldAmber
 import com.renwixx.trueadblocker.ui.theme.ShieldGreen
 import com.renwixx.trueadblocker.ui.theme.ShieldRed
 import org.json.JSONArray
+import org.json.JSONObject
 
 private const val PREVIEW_MODE_AFTER = 0
 private const val PREVIEW_MODE_HIGHLIGHT = 1
 private const val PREVIEW_MODE_BEFORE = 2
+private const val PREVIEW_MODE_PICK = 3
 
 private data class DomSelectorHit(
 	val count: Int,
 	val preview: String,
+)
+
+private data class PickedSelectorCandidate(
+	val selector: String,
+	val count: Int,
+)
+
+private data class PickedElementInfo(
+	val label: String,
+	val hasParent: Boolean,
+	val candidates: List<PickedSelectorCandidate>,
 )
 
 private data class InspectorSelectorRow(
@@ -105,7 +128,10 @@ fun HttpsModificationInspectorDialog(
 	val record = remember(entry.target, host) {
 		HtmlModificationStore.findForTargetOrHost(entry.target, host)
 	}
-	val hasHtmlSnapshot = !record?.originalHtml.isNullOrBlank()
+	val previewHtml = remember(record) {
+		record?.originalHtml?.let { stripMetaCspForPreview(it) }.orEmpty()
+	}
+	val hasHtmlSnapshot = previewHtml.isNotBlank()
 
 	val plan = remember(
 		host,
@@ -136,6 +162,11 @@ fun HttpsModificationInspectorDialog(
 	var webViewRef by remember { mutableStateOf<WebView?>(null) }
 	var isWebLoaded by remember { mutableStateOf(false) }
 
+	// uBlock-style element picker state
+	var pickedInfo by remember { mutableStateOf<PickedElementInfo?>(null) }
+	var pickerSelectorText by remember { mutableStateOf("") }
+	var isPickerPreviewHide by remember { mutableStateOf(false) }
+
 	val candidateSelectorsForScan = remember(plan, record, cfg.customDomainCosmeticSelectors, cfg.cosmeticSelectorExceptions) {
 		val ordered = LinkedHashSet<String>()
 		ordered.addAll(plan.listDomainSelectorsAll)
@@ -143,7 +174,7 @@ fun HttpsModificationInspectorDialog(
 		record?.domainSelectors?.let { ordered.addAll(it) }
 		record?.matchedGenericSelectors?.let { ordered.addAll(it) }
 		cfg.cosmeticSelectorExceptions[host]?.let { ordered.addAll(it) }
-		ordered.take(180)
+		ordered.take(240)
 	}
 
 	val selectorRows = remember(
@@ -213,24 +244,76 @@ fun HttpsModificationInspectorDialog(
 		map.entries.toList()
 	}
 
-	val effectivePreviewCss = remember(previewMode, focusedSelector, plan, candidateSelectorsForScan, domHits) {
-		buildPreviewOverlayCss(
-			mode = previewMode,
-			focusedSelector = focusedSelector,
-			compiledActiveCss = plan.compiledCss,
-			activeSelectors = (plan.activeDomainSelectors + plan.activeCustomDomainSelectors +
-				(record?.matchedGenericSelectors?.filterNot { plan.excludedSelectors.contains(it) }.orEmpty()))
-				.distinct()
-				.ifEmpty { domHits.keys.filterNot { plan.excludedSelectors.contains(it) } },
-		)
+	val activeSelectorsForPreview = remember(plan, record, domHits) {
+		if (plan.isDisabledForHost) {
+			emptyList()
+		} else {
+			val set = LinkedHashSet<String>()
+			set.addAll(plan.activeDomainSelectors)
+			set.addAll(plan.activeCustomDomainSelectors)
+			if (!plan.isGenericDisabledForHost) {
+				record?.matchedGenericSelectors?.forEach { sel ->
+					if (!plan.excludedSelectors.contains(sel))
+						set.add(sel)
+				}
+			}
+			domHits.keys.forEach { sel ->
+				if (!plan.excludedSelectors.contains(sel)) {
+					val isDomOrCustom = plan.activeDomainSelectors.contains(sel) || plan.activeCustomDomainSelectors.contains(sel)
+					if (isDomOrCustom || !plan.isGenericDisabledForHost)
+						set.add(sel)
+				}
+			}
+			set.toList()
+		}
 	}
 
-	LaunchedEffect(isWebLoaded, effectivePreviewCss, webViewRef) {
+	val matchedRulesOnPage = remember(domHits) {
+		domHits.entries.filter { it.value.count > 0 }.map { it.key }
+	}
+	val totalMatchedElements = remember(domHits) {
+		domHits.values.sumOf { it.count }
+	}
+	val anyMatchedRuleActive = remember(matchedRulesOnPage, plan, cfg.cosmeticSelectorExceptions, host) {
+		if (plan.isDisabledForHost)
+			return@remember false
+		val siteEx = cfg.cosmeticSelectorExceptions[host].orEmpty()
+		val globalEx = cfg.cosmeticSelectorExceptions["*"].orEmpty()
+		matchedRulesOnPage.any { !siteEx.contains(it) && !globalEx.contains(it) }
+	}
+
+	LaunchedEffect(
+		isWebLoaded,
+		previewMode,
+		activeSelectorsForPreview,
+		plan.customCss,
+		focusedSelector,
+		pickerSelectorText,
+		isPickerPreviewHide,
+		webViewRef,
+	) {
 		val wv = webViewRef ?: return@LaunchedEffect
 		if (!isWebLoaded)
 			return@LaunchedEffect
-		val js = buildApplyStyleJs(effectivePreviewCss, focusedSelector)
+		val js = buildApplyModeJs(
+			mode = previewMode,
+			activeSelectors = activeSelectorsForPreview,
+			customCss = if (plan.isDisabledForHost) "" else plan.customCss,
+			focusedSelector = focusedSelector,
+			pickerSelector = pickerSelectorText.trim(),
+			isPickerHidePreview = isPickerPreviewHide,
+		)
 		wv.evaluateJavascript(js, null)
+	}
+
+	LaunchedEffect(isWebLoaded, candidateSelectorsForScan, webViewRef) {
+		val wv = webViewRef ?: return@LaunchedEffect
+		if (!isWebLoaded)
+			return@LaunchedEffect
+		val scanJs = buildDomScanJs(candidateSelectorsForScan)
+		wv.evaluateJavascript(scanJs) { rawJson ->
+			domHits = parseDomScanResult(rawJson)
+		}
 	}
 
 	DisposableEffect(Unit) {
@@ -317,16 +400,19 @@ fun HttpsModificationInspectorDialog(
 								.then(if (activeTab == 1) Modifier else Modifier.height(0.dp)),
 						) {
 							Row(
-								horizontalArrangement = Arrangement.spacedBy(8.dp),
+								horizontalArrangement = Arrangement.spacedBy(6.dp),
 								verticalAlignment = Alignment.CenterVertically,
 								modifier = Modifier
 									.fillMaxWidth()
-									.padding(horizontal = 12.dp, vertical = 8.dp),
+									.horizontalScroll(rememberScrollState())
+									.padding(horizontal = 12.dp, vertical = 6.dp),
 							) {
 								FilterChip(
 									selected = previewMode == PREVIEW_MODE_AFTER && focusedSelector == null,
 									onClick = {
 										focusedSelector = null
+										pickedInfo = null
+										isPickerPreviewHide = false
 										previewMode = PREVIEW_MODE_AFTER
 									},
 									label = { Text(m.inspectorModeAfter, fontSize = 12.sp, maxLines = 1, softWrap = false) },
@@ -337,7 +423,11 @@ fun HttpsModificationInspectorDialog(
 								)
 								FilterChip(
 									selected = previewMode == PREVIEW_MODE_HIGHLIGHT,
-									onClick = { previewMode = PREVIEW_MODE_HIGHLIGHT },
+									onClick = {
+										pickedInfo = null
+										isPickerPreviewHide = false
+										previewMode = PREVIEW_MODE_HIGHLIGHT
+									},
 									label = { Text(m.inspectorModeHighlight, fontSize = 12.sp, maxLines = 1, softWrap = false) },
 									colors = FilterChipDefaults.filterChipColors(
 										selectedContainerColor = ShieldAmber.copy(alpha = 0.22f),
@@ -348,10 +438,71 @@ fun HttpsModificationInspectorDialog(
 									selected = previewMode == PREVIEW_MODE_BEFORE,
 									onClick = {
 										focusedSelector = null
+										pickedInfo = null
+										isPickerPreviewHide = false
 										previewMode = PREVIEW_MODE_BEFORE
 									},
 									label = { Text(m.inspectorModeBefore, fontSize = 12.sp, maxLines = 1, softWrap = false) },
 								)
+								FilterChip(
+									selected = previewMode == PREVIEW_MODE_PICK,
+									onClick = {
+										focusedSelector = null
+										previewMode = PREVIEW_MODE_PICK
+									},
+									leadingIcon = { Icon(Icons.Default.TouchApp, contentDescription = null, modifier = Modifier.size(15.dp)) },
+									label = { Text(m.inspectorModePick, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+									colors = FilterChipDefaults.filterChipColors(
+										selectedContainerColor = accent.copy(alpha = 0.22f),
+										selectedLabelColor = accent,
+									),
+								)
+							}
+
+							// Bulk block / unblock bar in preview
+							Row(
+								verticalAlignment = Alignment.CenterVertically,
+								horizontalArrangement = Arrangement.spacedBy(8.dp),
+								modifier = Modifier
+									.fillMaxWidth()
+									.background(MaterialTheme.colorScheme.surface)
+									.padding(horizontal = 12.dp, vertical = 5.dp),
+							) {
+								Text(
+									text = if (previewMode == PREVIEW_MODE_PICK) {
+										m.inspectorPickHint
+									} else {
+										"${matchedRulesOnPage.size} • $totalMatchedElements ${m.inspectorElementsUnit}"
+									},
+									fontSize = 11.5.sp,
+									color = if (previewMode == PREVIEW_MODE_PICK) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+									maxLines = 1,
+									overflow = TextOverflow.Ellipsis,
+									modifier = Modifier.weight(1f),
+								)
+								if (previewMode != PREVIEW_MODE_PICK && matchedRulesOnPage.isNotEmpty()) {
+									if (anyMatchedRuleActive) {
+										OutlinedButton(
+											onClick = {
+												vm.setCosmeticSelectorsExceptionBulk(host, matchedRulesOnPage, isExcluded = true)
+											},
+											modifier = Modifier.height(30.dp),
+										) {
+											Text(m.inspectorUnblockAll, fontSize = 11.sp, maxLines = 1, softWrap = false)
+										}
+									} else {
+										Button(
+											onClick = {
+												if (plan.isDisabledForHost)
+													vm.setCosmeticDisabledForHost(host, false)
+												vm.setCosmeticSelectorsExceptionBulk(host, matchedRulesOnPage, isExcluded = false)
+											},
+											modifier = Modifier.height(30.dp),
+										) {
+											Text(m.inspectorBlockAll, fontSize = 11.sp, maxLines = 1, softWrap = false)
+										}
+									}
+								}
 							}
 
 							focusedSelector?.let { sel ->
@@ -386,6 +537,7 @@ fun HttpsModificationInspectorDialog(
 							AndroidView(
 								modifier = Modifier.weight(1f).fillMaxWidth(),
 								factory = { ctx ->
+									val mainHandler = Handler(Looper.getMainLooper())
 									WebView(ctx).apply {
 										layoutParams = ViewGroup.LayoutParams(
 											ViewGroup.LayoutParams.MATCH_PARENT,
@@ -399,6 +551,22 @@ fun HttpsModificationInspectorDialog(
 										settings.useWideViewPort = true
 										settings.builtInZoomControls = true
 										settings.displayZoomControls = false
+
+										addJavascriptInterface(
+											object {
+												@JavascriptInterface
+												fun onElementPicked(payloadJson: String) {
+													val parsed = parsePickedElementPayload(payloadJson) ?: return
+													mainHandler.post {
+														pickedInfo = parsed
+														pickerSelectorText = parsed.candidates.firstOrNull()?.selector.orEmpty()
+														isPickerPreviewHide = false
+													}
+												}
+											},
+											"TbPicker",
+										)
+
 										webViewClient = object : WebViewClient() {
 											override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
 												return true
@@ -406,18 +574,26 @@ fun HttpsModificationInspectorDialog(
 
 											override fun onPageFinished(view: WebView?, url: String?) {
 												isWebLoaded = true
+												view?.evaluateJavascript(buildPickerBootstrapJs(), null)
 												val scanJs = buildDomScanJs(candidateSelectorsForScan)
 												view?.evaluateJavascript(scanJs) { rawJson ->
 													domHits = parseDomScanResult(rawJson)
 												}
-												val applyJs = buildApplyStyleJs(effectivePreviewCss, focusedSelector)
+												val applyJs = buildApplyModeJs(
+													mode = previewMode,
+													activeSelectors = activeSelectorsForPreview,
+													customCss = if (plan.isDisabledForHost) "" else plan.customCss,
+													focusedSelector = focusedSelector,
+													pickerSelector = pickerSelectorText.trim(),
+													isPickerHidePreview = isPickerPreviewHide,
+												)
 												view?.evaluateJavascript(applyJs, null)
 											}
 										}
 										webViewRef = this
 										loadDataWithBaseURL(
 											record!!.url,
-											record.originalHtml,
+											previewHtml,
 											"text/html",
 											"utf-8",
 											null,
@@ -425,6 +601,117 @@ fun HttpsModificationInspectorDialog(
 									}
 								},
 							)
+
+							// uBlock-style Picker Drawer below WebView
+							if (previewMode == PREVIEW_MODE_PICK && pickedInfo != null) {
+								val info = pickedInfo!!
+								Column(
+									modifier = Modifier
+										.fillMaxWidth()
+										.background(MaterialTheme.colorScheme.surface)
+										.border(1.dp, accent.copy(alpha = 0.5f))
+										.padding(horizontal = 12.dp, vertical = 8.dp),
+									verticalArrangement = Arrangement.spacedBy(6.dp),
+								) {
+									Row(verticalAlignment = Alignment.CenterVertically) {
+										Text(
+											text = info.label,
+											fontSize = 12.sp,
+											fontFamily = FontFamily.Monospace,
+											fontWeight = FontWeight.SemiBold,
+											color = accent,
+											maxLines = 1,
+											overflow = TextOverflow.Ellipsis,
+											modifier = Modifier.weight(1f),
+										)
+										if (info.hasParent) {
+											TextButton(
+												onClick = {
+													webViewRef?.evaluateJavascript("window.__tbPickParent && window.__tbPickParent();", null)
+												},
+											) {
+												Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(15.dp))
+												Spacer(Modifier.width(3.dp))
+												Text(m.inspectorPickParent, fontSize = 11.5.sp)
+											}
+										}
+										IconButton(
+											onClick = {
+												pickedInfo = null
+												pickerSelectorText = ""
+												isPickerPreviewHide = false
+											},
+											modifier = Modifier.size(28.dp),
+										) {
+											Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+										}
+									}
+
+									if (info.candidates.isNotEmpty()) {
+										Row(
+											horizontalArrangement = Arrangement.spacedBy(6.dp),
+											modifier = Modifier
+												.fillMaxWidth()
+												.horizontalScroll(rememberScrollState()),
+										) {
+											for (cand in info.candidates) {
+												FilterChip(
+													selected = pickerSelectorText == cand.selector,
+													onClick = { pickerSelectorText = cand.selector },
+													label = {
+														Text(
+															text = "${cand.selector} (${cand.count})",
+															fontSize = 11.sp,
+															fontFamily = FontFamily.Monospace,
+															maxLines = 1,
+															softWrap = false,
+														)
+													},
+												)
+											}
+										}
+									}
+
+									OutlinedTextField(
+										value = pickerSelectorText,
+										onValueChange = { pickerSelectorText = it },
+										singleLine = true,
+										placeholder = { Text(m.inspectorAddSelectorHint, fontSize = 12.sp) },
+										modifier = Modifier.fillMaxWidth(),
+									)
+
+									Row(
+										horizontalArrangement = Arrangement.spacedBy(8.dp),
+										verticalAlignment = Alignment.CenterVertically,
+										modifier = Modifier.fillMaxWidth(),
+									) {
+										FilterChip(
+											selected = isPickerPreviewHide,
+											onClick = { isPickerPreviewHide = !isPickerPreviewHide },
+											label = { Text(m.inspectorPickPreviewHide, fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
+										)
+										Spacer(Modifier.weight(1f))
+										Button(
+											enabled = pickerSelectorText.trim().isNotEmpty(),
+											onClick = {
+												val sel = pickerSelectorText.trim()
+												if (sel.isNotEmpty()) {
+													vm.addCustomDomainCosmeticSelector(host, sel)
+													vm.postMessage("${m.inspectorRuleAdded}: $sel")
+													pickedInfo = null
+													pickerSelectorText = ""
+													isPickerPreviewHide = false
+													previewMode = PREVIEW_MODE_AFTER
+												}
+											},
+										) {
+											Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+											Spacer(Modifier.width(4.dp))
+											Text(m.inspectorPickSave, fontSize = 12.sp, maxLines = 1, softWrap = false)
+										}
+									}
+								}
+							}
 						}
 					} else if (activeTab == 1) {
 						Box(
@@ -610,6 +897,32 @@ fun HttpsModificationInspectorDialog(
 								}
 							}
 
+							if (matchedRulesOnPage.isNotEmpty()) {
+								item {
+									Row(
+										horizontalArrangement = Arrangement.spacedBy(8.dp),
+										modifier = Modifier.fillMaxWidth(),
+									) {
+										OutlinedButton(
+											onClick = { vm.setCosmeticSelectorsExceptionBulk(host, matchedRulesOnPage, isExcluded = true) },
+											modifier = Modifier.weight(1f),
+										) {
+											Text(m.inspectorUnblockAll, fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+										}
+										Button(
+											onClick = {
+												if (plan.isDisabledForHost)
+													vm.setCosmeticDisabledForHost(host, false)
+												vm.setCosmeticSelectorsExceptionBulk(host, matchedRulesOnPage, isExcluded = false)
+											},
+											modifier = Modifier.weight(1f),
+										) {
+											Text(m.inspectorBlockAll, fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+										}
+									}
+								}
+							}
+
 							if (candidateSelectorsForScan.size > 6) {
 								item {
 									OutlinedTextField(
@@ -759,39 +1072,202 @@ fun HttpsModificationInspectorDialog(
 	}
 }
 
-private fun buildPreviewOverlayCss(
-	mode: Int,
-	focusedSelector: String?,
-	compiledActiveCss: String,
-	activeSelectors: List<String>,
-): String {
-	if (mode == PREVIEW_MODE_BEFORE)
-		return ""
-	if (mode == PREVIEW_MODE_AFTER)
-		return compiledActiveCss
-
-	val focus = focusedSelector?.trim().orEmpty()
-	if (focus.isNotEmpty()) {
-		return "$focus{display:block!important;visibility:visible!important;opacity:1!important;outline:3px solid #FF4757!important;outline-offset:-2px!important;background:rgba(255,71,87,0.22)!important;}"
-	}
-	if (activeSelectors.isEmpty())
-		return ""
-	return "${activeSelectors.joinToString(",")}{outline:2px dashed #F5A623!important;outline-offset:-2px!important;background:rgba(245,166,35,0.18)!important;}"
+internal fun stripMetaCspForPreview(html: String): String {
+	return html.replace(
+		Regex("""<meta[^>]*http-equiv\s*=\s*["']?Content-Security-Policy["']?[^>]*>""", RegexOption.IGNORE_CASE),
+		"",
+	)
 }
 
-private fun buildApplyStyleJs(css: String, focusedSelector: String?): String {
-	val escapedCss = css
-		.replace("\\", "\\\\")
-		.replace("'", "\\'")
-		.replace("\n", "\\n")
-		.replace("\r", "")
-	val scrollSnippet = if (!focusedSelector.isNullOrBlank()) {
-		val escapedSel = focusedSelector.replace("\\", "\\\\").replace("'", "\\'")
-		"try{var el=document.querySelector('$escapedSel');if(el){el.scrollIntoView({behavior:'smooth',block:'center'});}}catch(e){}"
-	} else {
-		""
-	}
-	return "(function(){var s=document.getElementById('tb-preview-style');if(!s){s=document.createElement('style');s.id='tb-preview-style';(document.head||document.documentElement).appendChild(s);}s.textContent='$escapedCss';$scrollSnippet})();"
+private fun buildApplyModeJs(
+	mode: Int,
+	activeSelectors: List<String>,
+	customCss: String,
+	focusedSelector: String?,
+	pickerSelector: String,
+	isPickerHidePreview: Boolean,
+): String {
+	val selsJson = JSONArray(activeSelectors).toString()
+	val customJson = JSONObject.quote(customCss)
+	val focusJson = JSONObject.quote(focusedSelector.orEmpty())
+	val pickSelJson = JSONObject.quote(pickerSelector)
+	val isPickMode = mode == PREVIEW_MODE_PICK
+	val isHidePrev = isPickerHidePreview
+
+	return """
+		(function(){
+			window.__tbPickMode = $isPickMode;
+			var s = document.getElementById('tb-preview-style');
+			if (!s) {
+				s = document.createElement('style');
+				s.id = 'tb-preview-style';
+				(document.head || document.documentElement).appendChild(s);
+			}
+			var mode = $mode;
+			var sels = $selsJson;
+			var customCss = $customJson;
+			var focusSel = $focusJson;
+			var pickSel = $pickSelJson;
+			var hidePrev = $isHidePrev;
+			var rules = [];
+
+			if (mode === $PREVIEW_MODE_BEFORE) {
+				s.textContent = '';
+				return;
+			}
+
+			if (mode === $PREVIEW_MODE_AFTER) {
+				for (var i = 0; i < sels.length; i++) {
+					try {
+						if (document.querySelector(sels[i])) {
+							rules.push(sels[i] + '{display:none!important;visibility:hidden!important;}');
+						}
+					} catch(e) {}
+				}
+				if (customCss) rules.push(customCss);
+				s.textContent = rules.join('\n');
+				return;
+			}
+
+			if (mode === $PREVIEW_MODE_HIGHLIGHT) {
+				if (focusSel) {
+					try {
+						var el = document.querySelector(focusSel);
+						if (el) el.scrollIntoView({behavior:'smooth', block:'center'});
+						rules.push(focusSel + '{display:block!important;visibility:visible!important;opacity:1!important;outline:3px solid #FF4757!important;outline-offset:-2px!important;box-shadow:inset 0 0 0 9999px rgba(255,71,87,0.28)!important;}');
+					} catch(e) {}
+				} else {
+					for (var j = 0; j < sels.length; j++) {
+						try {
+							if (document.querySelector(sels[j])) {
+								rules.push(sels[j] + '{outline:3px solid #FF4757!important;outline-offset:-2px!important;box-shadow:inset 0 0 0 9999px rgba(245,166,35,0.34)!important;}');
+							}
+						} catch(e) {}
+					}
+				}
+				s.textContent = rules.join('\n');
+				return;
+			}
+
+			if (mode === $PREVIEW_MODE_PICK) {
+				if (pickSel) {
+					try {
+						if (hidePrev) {
+							rules.push(pickSel + '{display:none!important;visibility:hidden!important;}');
+						} else {
+							rules.push(pickSel + '{outline:3px solid #2979FF!important;outline-offset:-2px!important;box-shadow:inset 0 0 0 9999px rgba(41,121,255,0.26)!important;}');
+						}
+					} catch(e) {}
+				}
+				s.textContent = rules.join('\n');
+			}
+		})();
+	""".trimIndent()
+}
+
+private fun buildPickerBootstrapJs(): String {
+	return """
+		(function(){
+			if (window.__tbPickerReady) return;
+			window.__tbPickerReady = true;
+			window.__tbPickMode = false;
+			window.__tbPickedEl = null;
+
+			function cssEsc(v) {
+				return String(v).replace(/([^\w-])/g, '\\$1');
+			}
+
+			function buildCandidates(el) {
+				var out = [];
+				var seen = {};
+				function add(sel) {
+					if (!sel || seen[sel]) return;
+					try {
+						var cnt = document.querySelectorAll(sel).length;
+						if (cnt > 0) {
+							seen[sel] = true;
+							out.push({s: sel, c: cnt});
+						}
+					} catch(e) {}
+				}
+				var tag = (el.tagName || '').toLowerCase();
+				if (el.id && el.id.trim()) {
+					add('#' + cssEsc(el.id.trim()));
+				}
+				if (typeof el.className === 'string' && el.className.trim()) {
+					var cls = el.className.trim().split(/\s+/).filter(function(c){ return c && c.length < 48; });
+					if (cls.length >= 2) add(tag + '.' + cssEsc(cls[0]) + '.' + cssEsc(cls[1]));
+					for (var i = 0; i < Math.min(cls.length, 3); i++) {
+						add('.' + cssEsc(cls[i]));
+						add(tag + '.' + cssEsc(cls[i]));
+					}
+				}
+				var attrs = ['data-ad-slot', 'data-ad', 'data-testid', 'data-component', 'aria-label', 'name', 'role'];
+				for (var a = 0; a < attrs.length; a++) {
+					var val = el.getAttribute && el.getAttribute(attrs[a]);
+					if (val && val.length <= 48) {
+						add(tag + '[' + attrs[a] + '="' + val.replace(/"/g, '\\"') + '"]');
+					}
+				}
+				if (el.parentElement) {
+					var p = el.parentElement;
+					var pTag = (p.tagName || '').toLowerCase();
+					var pPrefix = p.id ? ('#' + cssEsc(p.id)) : (typeof p.className === 'string' && p.className.trim() ? ('.' + cssEsc(p.className.trim().split(/\s+/)[0])) : pTag);
+					if (pPrefix) add(pPrefix + ' > ' + tag);
+				}
+				add(tag);
+				return out.slice(0, 8);
+			}
+
+			function emitElement(el) {
+				if (!el || el === document.documentElement || el === document.body) return;
+				window.__tbPickedEl = el;
+				var tag = (el.tagName || '').toLowerCase();
+				var id = el.id ? ('#' + el.id) : '';
+				var cls = (typeof el.className === 'string' && el.className.trim()) ? ('.' + el.className.trim().split(/\s+/).slice(0,2).join('.')) : '';
+				var hasParent = !!(el.parentElement && el.parentElement !== document.body && el.parentElement !== document.documentElement);
+				var payload = {
+					label: '<' + tag + id + cls + '>',
+					hasParent: hasParent,
+					candidates: buildCandidates(el)
+				};
+				if (window.TbPicker && window.TbPicker.onElementPicked) {
+					window.TbPicker.onElementPicked(JSON.stringify(payload));
+				}
+			}
+
+			window.__tbPickParent = function() {
+				if (window.__tbPickedEl && window.__tbPickedEl.parentElement) {
+					emitElement(window.__tbPickedEl.parentElement);
+				}
+			};
+
+			document.addEventListener('click', function(e) {
+				if (!window.__tbPickMode) return;
+				e.preventDefault();
+				e.stopPropagation();
+				emitElement(e.target);
+			}, true);
+		})();
+	""".trimIndent()
+}
+
+private fun parsePickedElementPayload(raw: String): PickedElementInfo? {
+	return runCatching {
+		val obj = JSONObject(raw)
+		val label = obj.optString("label", "")
+		val hasParent = obj.optBoolean("hasParent", false)
+		val arr = obj.optJSONArray("candidates") ?: JSONArray()
+		val cands = ArrayList<PickedSelectorCandidate>(arr.length())
+		for (i in 0 until arr.length()) {
+			val item = arr.optJSONObject(i) ?: continue
+			val sel = item.optString("s", "").trim()
+			val cnt = item.optInt("c", 0)
+			if (sel.isNotEmpty() && cnt > 0)
+				cands.add(PickedSelectorCandidate(sel, cnt))
+		}
+		PickedElementInfo(label, hasParent, cands)
+	}.getOrNull()
 }
 
 private fun buildDomScanJs(selectors: List<String>): String {

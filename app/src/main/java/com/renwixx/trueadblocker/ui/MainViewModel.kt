@@ -344,10 +344,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 	fun saveCustomRule(rule: CustomRule) {
 		viewModelScope.launch(Dispatchers.IO) {
-			_db.ruleDao().upsert(rule)
+			val cleanPattern = rule.pattern.trim()
+			val updated = rule.copy(
+				pattern = cleanPattern,
+				createdAt = System.currentTimeMillis(),
+			)
+			_db.ruleDao().deleteByPattern(cleanPattern, !updated.isAllow)
+			_db.ruleDao().upsert(updated)
 			engine.reloadCustomRulesOnly()
 			val sys = currentStrings().sys
-			postMessage(if (rule.isAllow) sys.msgSavedAllow else sys.msgSavedBlock)
+			postMessage(if (updated.isAllow) sys.msgSavedAllow else sys.msgSavedBlock)
 		}
 	}
 
@@ -360,6 +366,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			val effectivePattern = if (isLikelyTruncatedRoute && !clean.endsWith('*')) "$clean*" else clean
 			val effectiveMode = if (isLikelyTruncatedRoute) MODE_WILDCARD else MODE_EXACT
 
+			// Remove opposite and stale rules for this exact pattern so the latest user decision always wins
+			_db.ruleDao().deleteByPattern(effectivePattern, isMakeBlocked)
 			_db.ruleDao().deleteByPattern(effectivePattern, !isMakeBlocked)
 			_db.ruleDao().upsert(
 				CustomRule(
@@ -368,6 +376,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 					isAllow = !isMakeBlocked,
 					isRoute = isRoute,
 					isEnabled = true,
+					createdAt = System.currentTimeMillis(),
 				)
 			)
 			engine.reloadCustomRulesOnly()
@@ -995,6 +1004,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			val curMap = cfg.cosmeticSelectorExceptions.toMutableMap()
 			val curSet = curMap[key]?.toMutableSet() ?: LinkedHashSet()
 			if (isExcluded) curSet.add(sel) else curSet.remove(sel)
+			if (curSet.isEmpty()) curMap.remove(key) else curMap[key] = curSet
+			cfg.copy(cosmeticSelectorExceptions = curMap)
+		}
+	}
+
+	fun setCosmeticSelectorsExceptionBulk(scopeHost: String, selectors: Collection<String>, isExcluded: Boolean) {
+		val key = scopeHost.trim().lowercase().trimEnd('.')
+		val cleanSels = selectors.map { it.trim() }.filter { it.isNotEmpty() }
+		if (key.isEmpty() || cleanSels.isEmpty())
+			return
+		prefs.update { cfg ->
+			val curMap = cfg.cosmeticSelectorExceptions.toMutableMap()
+			val curSet = curMap[key]?.toMutableSet() ?: LinkedHashSet()
+			if (isExcluded) curSet.addAll(cleanSels) else curSet.removeAll(cleanSels.toSet())
 			if (curSet.isEmpty()) curMap.remove(key) else curMap[key] = curSet
 			cfg.copy(cosmeticSelectorExceptions = curMap)
 		}

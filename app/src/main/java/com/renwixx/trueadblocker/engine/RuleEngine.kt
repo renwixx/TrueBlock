@@ -92,10 +92,10 @@ class FastRouteRule(
 }
 
 class CustomSnapshot(
-	val allowExactDomains: Set<String> = emptySet(),
-	val allowZones: Set<String> = emptySet(),
-	val blockExactDomains: Set<String> = emptySet(),
-	val blockZones: Set<String> = emptySet(),
+	val allowExactDomains: Map<String, CustomRule> = emptyMap(),
+	val allowZones: Map<String, CustomRule> = emptyMap(),
+	val blockExactDomains: Map<String, CustomRule> = emptyMap(),
+	val blockZones: Map<String, CustomRule> = emptyMap(),
 	val allowComplex: List<CompiledCustomRule> = emptyList(),
 	val blockComplex: List<CompiledCustomRule> = emptyList(),
 	val domainCount: Int = 0,
@@ -352,31 +352,116 @@ class RuleEngine(
 	val isCancelRequested: Boolean
 		get() = _isCancelRequested
 
+	private data class CustomCandidate(
+		val verdict: MatchVerdict,
+		val createdAt: Long,
+		val id: Long,
+		val specificity: Int,
+		val isAllow: Boolean,
+	)
+
+	private fun isCandidateHigherPriority(next: CustomCandidate, cur: CustomCandidate?): Boolean {
+		if (cur == null)
+			return true
+		if (next.createdAt != cur.createdAt)
+			return next.createdAt > cur.createdAt
+		if (next.id != cur.id)
+			return next.id > cur.id
+		if (next.specificity != cur.specificity)
+			return next.specificity > cur.specificity
+		return next.isAllow && !cur.isAllow
+	}
+
+	private fun ruleSpecificity(rule: CustomRule): Int {
+		return when (rule.matchMode) {
+			MODE_EXACT -> if (rule.isRoute) 4 else 3
+			MODE_WILDCARD -> 2
+			else -> 1
+		}
+	}
+
+	private fun matchCustomZoneBest(host: String, zones: Map<String, CustomRule>): Pair<String, CustomRule>? {
+		if (zones.isEmpty())
+			return null
+		var bestZone: String? = null
+		var bestRule: CustomRule? = null
+		fun consider(candidateHost: String) {
+			val r = zones[candidateHost] ?: return
+			if (bestRule == null || r.createdAt > bestRule!!.createdAt || (r.createdAt == bestRule!!.createdAt && r.id > bestRule!!.id)) {
+				bestZone = candidateHost
+				bestRule = r
+			}
+		}
+		consider(host)
+		var dot = host.indexOf('.')
+		while (dot >= 0 && dot + 1 < host.length) {
+			consider(host.substring(dot + 1))
+			dot = host.indexOf('.', dot + 1)
+		}
+		return if (bestZone != null && bestRule != null) bestZone!! to bestRule!! else null
+	}
+
+	private fun matchCustomBest(
+		cs: CustomSnapshot,
+		host: String,
+		fullUrl: String?,
+		hostWithPath: String?,
+	): MatchVerdict? {
+		var best: CustomCandidate? = null
+
+		fun consider(rule: CustomRule, verdict: MatchVerdict, specOverride: Int? = null) {
+			val cand = CustomCandidate(
+				verdict = verdict,
+				createdAt = rule.createdAt,
+				id = rule.id,
+				specificity = specOverride ?: ruleSpecificity(rule),
+				isAllow = rule.isAllow,
+			)
+			if (isCandidateHigherPriority(cand, best))
+				best = cand
+		}
+
+		cs.allowExactDomains[host]?.let { r ->
+			consider(r, MatchVerdict(false, "@@$host", "Custom Rule (Allowed • Exact)"), 3)
+		}
+		matchCustomZoneBest(host, cs.allowZones)?.let { (zone, r) ->
+			consider(r, MatchVerdict(false, "@@*.$zone", "Custom Rule (Allowed • Wildcard)"), 2)
+		}
+		for (r in cs.allowComplex) {
+			val hit = if (fullUrl != null && hostWithPath != null) {
+				matchesCustomFull(fullUrl, host, hostWithPath, r)
+			} else {
+				!r.raw.isRoute && matchesCustomDomain(host, r)
+			}
+			if (hit)
+				consider(r.raw, MatchVerdict(false, "@@${r.raw.pattern}", formatCustomSource(r.raw)))
+		}
+
+		cs.blockExactDomains[host]?.let { r ->
+			consider(r, MatchVerdict(true, host, "Custom Rule (Blocked • Exact)"), 3)
+		}
+		matchCustomZoneBest(host, cs.blockZones)?.let { (zone, r) ->
+			consider(r, MatchVerdict(true, "*.$zone", "Custom Rule (Blocked • Wildcard)"), 2)
+		}
+		for (r in cs.blockComplex) {
+			val hit = if (fullUrl != null && hostWithPath != null) {
+				matchesCustomFull(fullUrl, host, hostWithPath, r)
+			} else {
+				!r.raw.isRoute && matchesCustomDomain(host, r)
+			}
+			if (hit)
+				consider(r.raw, MatchVerdict(true, r.raw.pattern, formatCustomSource(r.raw)))
+		}
+
+		return best?.verdict
+	}
+
 	fun matchDns(rawHost: String): MatchVerdict {
 		val host = normalizeHost(rawHost)
 		if (host.isEmpty())
 			return MatchVerdict.ALLOWED_DEFAULT
 
-		val cs = _customSnap
-		if (cs.allowExactDomains.contains(host))
-			return MatchVerdict(false, "@@$host", "Custom Rule (Allowed • Exact)")
-		val customAllowZone = matchesZoneSet(host, cs.allowZones)
-		if (customAllowZone != null)
-			return MatchVerdict(false, "@@*.$customAllowZone", "Custom Rule (Allowed • Wildcard)")
-		for (r in cs.allowComplex) {
-			if (!r.raw.isRoute && matchesCustomDomain(host, r))
-				return MatchVerdict(false, "@@${r.raw.pattern}", formatCustomSource(r.raw))
-		}
-
-		if (cs.blockExactDomains.contains(host))
-			return MatchVerdict(true, host, "Custom Rule (Blocked • Exact)")
-		val customZone = matchesZoneSet(host, cs.blockZones)
-		if (customZone != null)
-			return MatchVerdict(true, "*.$customZone", "Custom Rule (Blocked • Wildcard)")
-		for (r in cs.blockComplex) {
-			if (!r.raw.isRoute && matchesCustomDomain(host, r))
-				return MatchVerdict(true, r.raw.pattern, formatCustomSource(r.raw))
-		}
+		matchCustomBest(_customSnap, host, fullUrl = null, hostWithPath = null)?.let { return it }
 
 		val ls = _listSnap
 		ls.allowExact[host]?.let { src ->
@@ -411,26 +496,7 @@ class RuleEngine(
 		val path = if (pathAndQuery.isEmpty()) "/" else if (pathAndQuery.startsWith('/')) pathAndQuery else "/$pathAndQuery"
 		val hostWithPath = "$host$path"
 
-		val cs = _customSnap
-		if (cs.allowExactDomains.contains(host))
-			return MatchVerdict(false, "@@$host", "Custom Rule (Allowed • Exact)")
-		val caz = matchesZoneSet(host, cs.allowZones)
-		if (caz != null)
-			return MatchVerdict(false, "@@*.$caz", "Custom Rule (Allowed • Wildcard)")
-		for (r in cs.allowComplex) {
-			if (matchesCustomFull(fullUrl, host, hostWithPath, r))
-				return MatchVerdict(false, "@@${r.raw.pattern}", formatCustomSource(r.raw))
-		}
-
-		if (cs.blockExactDomains.contains(host))
-			return MatchVerdict(true, host, "Custom Rule (Blocked • Exact)")
-		val cz = matchesZoneSet(host, cs.blockZones)
-		if (cz != null)
-			return MatchVerdict(true, "*.$cz", "Custom Rule (Blocked • Wildcard)")
-		for (r in cs.blockComplex) {
-			if (matchesCustomFull(fullUrl, host, hostWithPath, r))
-				return MatchVerdict(true, r.raw.pattern, formatCustomSource(r.raw))
-		}
+		matchCustomBest(_customSnap, host, fullUrl = fullUrl, hostWithPath = hostWithPath)?.let { return it }
 
 		val ls = _listSnap
 		ls.allowExact[host]?.let { src ->
@@ -491,36 +557,17 @@ class RuleEngine(
 		if (host.isEmpty())
 			return null
 
-		if (cs.allowExactDomains.contains(host))
-			return MatchVerdict(false, "@@$host", "Custom Rule (Allowed • Exact)")
-		val az = matchesZoneSet(host, cs.allowZones)
-		if (az != null)
-			return MatchVerdict(false, "@@*.$az", "Custom Rule (Allowed • Wildcard)")
-
 		val hasPath = isRoute || slash >= 0
 		val path = if (slash >= 0) target.substring(slash) else "/"
 		val hostWithPath = "$host$path"
 		val fullUrl = "https://$hostWithPath"
 
-		for (r in cs.allowComplex) {
-			val hit = if (hasPath) matchesCustomFull(fullUrl, host, hostWithPath, r) else (!r.raw.isRoute && matchesCustomDomain(host, r))
-			if (hit)
-				return MatchVerdict(false, "@@${r.raw.pattern}", formatCustomSource(r.raw))
-		}
-
-		if (cs.blockExactDomains.contains(host))
-			return MatchVerdict(true, host, "Custom Rule (Blocked • Exact)")
-		val bz = matchesZoneSet(host, cs.blockZones)
-		if (bz != null)
-			return MatchVerdict(true, "*.$bz", "Custom Rule (Blocked • Wildcard)")
-
-		for (r in cs.blockComplex) {
-			val hit = if (hasPath) matchesCustomFull(fullUrl, host, hostWithPath, r) else (!r.raw.isRoute && matchesCustomDomain(host, r))
-			if (hit)
-				return MatchVerdict(true, r.raw.pattern, formatCustomSource(r.raw))
-		}
-
-		return null
+		return matchCustomBest(
+			cs = cs,
+			host = host,
+			fullUrl = if (hasPath) fullUrl else null,
+			hostWithPath = if (hasPath) hostWithPath else null,
+		)
 	}
 
 	fun evaluateTargetLive(target: String, isRoute: Boolean): MatchVerdict {
@@ -1119,20 +1166,26 @@ class RuleEngine(
 	}
 
 	private fun buildCustomSnapshot(customRules: List<CustomRule>): CustomSnapshot {
-		val allowExact = HashSet<String>()
-		val allowZones = HashSet<String>()
-		val blockExact = HashSet<String>()
-		val blockZones = HashSet<String>()
+		val allowExact = HashMap<String, CustomRule>()
+		val allowZones = HashMap<String, CustomRule>()
+		val blockExact = HashMap<String, CustomRule>()
+		val blockZones = HashMap<String, CustomRule>()
 		val allowComplex = ArrayList<CompiledCustomRule>()
 		val blockComplex = ArrayList<CompiledCustomRule>()
+
+		fun putNewer(map: MutableMap<String, CustomRule>, key: String, rule: CustomRule) {
+			val prev = map[key]
+			if (prev == null || rule.createdAt > prev.createdAt || (rule.createdAt == prev.createdAt && rule.id > prev.id))
+				map[key] = rule
+		}
 
 		for (r in customRules) {
 			val compiled = compileCustomRule(r) ?: continue
 			if (!r.isRoute && r.matchMode == MODE_EXACT && !compiled.isSchemeIncluded) {
 				if (r.isAllow)
-					allowExact.add(compiled.normPattern)
+					putNewer(allowExact, compiled.normPattern, r)
 				else
-					blockExact.add(compiled.normPattern)
+					putNewer(blockExact, compiled.normPattern, r)
 			} else if (
 				!r.isRoute &&
 				r.matchMode == MODE_WILDCARD &&
@@ -1142,9 +1195,9 @@ class RuleEngine(
 			) {
 				val zone = compiled.normPattern.substring(2)
 				if (r.isAllow)
-					allowZones.add(zone)
+					putNewer(allowZones, zone, r)
 				else
-					blockZones.add(zone)
+					putNewer(blockZones, zone, r)
 			} else {
 				if (r.isAllow)
 					allowComplex.add(compiled)

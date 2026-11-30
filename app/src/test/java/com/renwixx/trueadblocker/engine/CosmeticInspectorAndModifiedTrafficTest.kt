@@ -6,9 +6,13 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.renwixx.trueadblocker.data.AppDatabase
 import com.renwixx.trueadblocker.data.AppPrefs
+import com.renwixx.trueadblocker.data.CustomRule
+import com.renwixx.trueadblocker.data.MODE_EXACT
+import com.renwixx.trueadblocker.data.MODE_WILDCARD
 import com.renwixx.trueadblocker.data.TrafficPipeline
 import com.renwixx.trueadblocker.data.TrafficSample
 import com.renwixx.trueadblocker.net.HtmlModificationStore
+import com.renwixx.trueadblocker.ui.stripMetaCspForPreview
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -266,5 +270,55 @@ class CosmeticInspectorAndModifiedTrafficTest {
 		prefs.importJson(json, db)
 		assertTrue(prefs.state.value.isTrackParamDisabledForHost("shop.example.com"))
 		assertEquals(setOf("si", "ref"), prefs.state.value.excludedTrackParamsForHost("video.example.com"))
+	}
+
+	@Test
+	fun customRuleLastWriteWinsAcrossExactAndWildcardConflicts() = runBlocking {
+		val engine = RuleEngine(ctx, db)
+		val baseTs = 1_700_000_000_000L
+
+		// 1. Old broad allow wildcard, then newer exact block -> Block must win
+		db.ruleDao().upsert(
+			CustomRule(pattern = "*.example.com", matchMode = MODE_WILDCARD, isAllow = true, isRoute = false, createdAt = baseTs)
+		)
+		db.ruleDao().upsert(
+			CustomRule(pattern = "ads.example.com", matchMode = MODE_EXACT, isAllow = false, isRoute = false, createdAt = baseTs + 1000L)
+		)
+		engine.reloadCustomRulesOnly()
+
+		assertTrue(engine.matchDns("ads.example.com").isBlocked)
+		assertFalse(engine.matchDns("ok.example.com").isBlocked)
+		assertTrue(engine.matchUrl("https://ads.example.com/a.js", "ads.example.com", "/a.js", false).isBlocked)
+		assertTrue(engine.matchCustomOnly("ads.example.com", false)?.isBlocked == true)
+
+		// 2. Even newer exact allow overrides the block
+		db.ruleDao().upsert(
+			CustomRule(pattern = "ads.example.com", matchMode = MODE_EXACT, isAllow = true, isRoute = false, createdAt = baseTs + 2000L)
+		)
+		engine.reloadCustomRulesOnly()
+		assertFalse(engine.matchDns("ads.example.com").isBlocked)
+
+		// 3. Even newer exact block overrides the allow
+		db.ruleDao().deleteByPattern("ads.example.com", isAllow = true)
+		db.ruleDao().upsert(
+			CustomRule(pattern = "ads.example.com", matchMode = MODE_EXACT, isAllow = false, isRoute = false, createdAt = baseTs + 3000L)
+		)
+		engine.reloadCustomRulesOnly()
+		assertTrue(engine.matchDns("ads.example.com").isBlocked)
+	}
+
+	@Test
+	fun stripMetaCspForPreviewRemovesOnlyCspMetaTag() {
+		val html = """
+			<html><head>
+			<meta charset="utf-8">
+			<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'nonce-abc'">
+			<title>Page</title>
+			</head><body><div class="ad">Banner</div></body></html>
+		""".trimIndent()
+		val cleaned = stripMetaCspForPreview(html)
+		assertFalse(cleaned.contains("Content-Security-Policy"))
+		assertTrue(cleaned.contains("""<meta charset="utf-8">"""))
+		assertTrue(cleaned.contains("""<div class="ad">Banner</div>"""))
 	}
 }

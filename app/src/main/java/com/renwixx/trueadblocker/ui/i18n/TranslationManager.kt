@@ -178,6 +178,14 @@ data class MainStrings(
 	val inspectorSiteTrackParamsSub: String = "Disable if URL parameters are required here",
 	val inspectorOriginalValue: String = "Original value",
 	val inspectorEmptyValue: String = "(empty)",
+	val inspectorModePick: String = "Pick",
+	val inspectorPickHint: String = "Tap any element on the page to block it",
+	val inspectorBlockAll: String = "Block all",
+	val inspectorUnblockAll: String = "Unblock all",
+	val inspectorPickParent: String = "Parent",
+	val inspectorPickPreviewHide: String = "Preview hide",
+	val inspectorPickSave: String = "Save rule",
+	val inspectorRuleAdded: String = "Selector added",
 )
 
 @Immutable
