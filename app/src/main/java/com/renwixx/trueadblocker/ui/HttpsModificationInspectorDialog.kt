@@ -173,6 +173,8 @@ fun HttpsModificationInspectorDialog(
 	var webViewRef by remember { mutableStateOf<WebView?>(null) }
 	var isWebLoaded by remember { mutableStateOf(false) }
 	val isNetworkFilterOn = remember { AtomicBoolean(false) }
+	val isPickModeActive = remember { AtomicBoolean(false) }
+	val isDisposed = remember { AtomicBoolean(false) }
 	var loadedWithNetworkFilter by remember { mutableStateOf(false) }
 
 	// uBlock-style element picker state
@@ -302,6 +304,7 @@ fun HttpsModificationInspectorDialog(
 	LaunchedEffect(previewMode, webViewRef, hasHtmlSnapshot) {
 		val wantNetFilter = previewMode == PREVIEW_MODE_AFTER
 		isNetworkFilterOn.set(wantNetFilter)
+		isPickModeActive.set(previewMode == PREVIEW_MODE_PICK)
 		val wv = webViewRef ?: return@LaunchedEffect
 		if (hasHtmlSnapshot && wantNetFilter != loadedWithNetworkFilter) {
 			loadedWithNetworkFilter = wantNetFilter
@@ -356,7 +359,9 @@ fun HttpsModificationInspectorDialog(
 
 	DisposableEffect(Unit) {
 		onDispose {
+			isDisposed.set(true)
 			runCatching {
+				webViewRef?.removeJavascriptInterface("TbPicker")
 				webViewRef?.stopLoading()
 				webViewRef?.destroy()
 			}
@@ -585,6 +590,9 @@ fun HttpsModificationInspectorDialog(
 										settings.allowFileAccess = false
 										settings.allowContentAccess = false
 										settings.domStorageEnabled = false
+										settings.setGeolocationEnabled(false)
+										settings.javaScriptCanOpenWindowsAutomatically = false
+										settings.setSupportMultipleWindows(false)
 										settings.loadWithOverviewMode = true
 										settings.useWideViewPort = true
 										settings.builtInZoomControls = true
@@ -594,8 +602,12 @@ fun HttpsModificationInspectorDialog(
 											object {
 												@JavascriptInterface
 												fun onElementPicked(payloadJson: String) {
+													if (!isPickModeActive.get() || isDisposed.get() || payloadJson.length > 16_384)
+														return
 													val parsed = parsePickedElementPayload(payloadJson) ?: return
 													mainHandler.post {
+														if (isDisposed.get() || !isPickModeActive.get())
+															return@post
 														pickedInfo = parsed
 														pickerSelectorText = parsed.candidates.firstOrNull()?.selector.orEmpty()
 														isPickerPreviewHide = false
@@ -610,9 +622,22 @@ fun HttpsModificationInspectorDialog(
 												view: WebView?,
 												request: WebResourceRequest?,
 											): WebResourceResponse? {
-												if (!isNetworkFilterOn.get() || request == null)
-													return super.shouldInterceptRequest(view, request)
+												if (request == null)
+													return null
 												val uri = request.url ?: return null
+												val scheme = uri.scheme?.lowercase().orEmpty()
+												if (scheme == "file" || scheme == "content") {
+													return WebResourceResponse(
+														"text/plain",
+														"utf-8",
+														403,
+														"Forbidden",
+														emptyMap(),
+														ByteArrayInputStream(ByteArray(0)),
+													)
+												}
+												if (!isNetworkFilterOn.get())
+													return super.shouldInterceptRequest(view, request)
 												val reqHost = uri.host?.lowercase() ?: return null
 												val fullUrl = uri.toString()
 												val rawPath = uri.encodedPath.orEmpty().ifEmpty { "/" }
@@ -620,14 +645,13 @@ fun HttpsModificationInspectorDialog(
 												val pathAndQuery = if (rawQuery != null) "$rawPath?$rawQuery" else rawPath
 												val isThirdParty = !reqHost.equals(host, ignoreCase = true) &&
 													!reqHost.endsWith(".$ruleDomain", ignoreCase = true)
-												val isBlocked = vm.engine.matchDns(reqHost).isBlocked ||
-													vm.engine.matchUrl(
-														fullUrl = fullUrl,
-														rawHost = reqHost,
-														pathAndQuery = pathAndQuery,
-														isWebSocket = false,
-														isThirdParty = isThirdParty,
-													).isBlocked
+												val isBlocked = vm.engine.matchUrl(
+													fullUrl = fullUrl,
+													rawHost = reqHost,
+													pathAndQuery = pathAndQuery,
+													isWebSocket = false,
+													isThirdParty = isThirdParty,
+												).isBlocked
 												if (isBlocked) {
 													return WebResourceResponse(
 														"text/plain",

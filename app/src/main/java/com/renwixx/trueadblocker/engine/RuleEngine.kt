@@ -256,12 +256,19 @@ class RuleEngine(
 		}
 
 		val activeDomain = allListDomain.filterNot { excluded.contains(it) }
-		val activeCustom = customDomain.filterNot { excluded.contains(it) }
+		val activeCustom = customDomain.filter { sel ->
+			!excluded.contains(sel) &&
+				sel.length <= 512 &&
+				!sel.contains('{') &&
+				!sel.contains('}') &&
+				!sel.contains('<')
+		}
 
 		val activeGeneric: List<String>
 		val genericCss: String
 		if (!isGenericDisabled && cap > 0 && ls.genericCosmeticSelectors.isNotEmpty()) {
-			val slice = ls.genericCosmeticSelectors.take(cap)
+			val limit = minOf(cap, ls.genericCosmeticSelectors.size)
+			val slice = ls.genericCosmeticSelectors.subList(0, limit)
 			if (excluded.isEmpty()) {
 				activeGeneric = slice
 				val cur = ls.cachedGenericCss

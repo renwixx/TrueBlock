@@ -1026,8 +1026,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	fun addCustomDomainCosmeticSelector(rawHost: String, rawSelector: String) {
 		val host = rawHost.trim().lowercase().trimEnd('.')
 		val sel = rawSelector.trim()
-		if (host.isEmpty() || sel.isEmpty())
+		if (
+			host.isEmpty() ||
+			sel.isEmpty() ||
+			sel.length > 512 ||
+			sel.contains('{') ||
+			sel.contains('}') ||
+			sel.contains('<')
+		) {
 			return
+		}
 		prefs.update { cfg ->
 			val curMap = cfg.customDomainCosmeticSelectors.toMutableMap()
 			val curSet = curMap[host]?.toMutableSet() ?: LinkedHashSet()

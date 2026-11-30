@@ -9,16 +9,24 @@ data class HtmlModificationRecord(
 	val ts: Long,
 	val originalHtml: String,
 	val domainSelectors: List<String>,
-	val matchedGenericSelectors: List<String>,
+	val genericSelectorsSnapshot: List<String>,
 	val totalGenericCount: Int,
 	val removedParams: List<String>,
 	val removedParamDetails: List<StrippedParamDetail> = emptyList(),
 	val isCustomCssApplied: Boolean,
-)
+) {
+	val matchedGenericSelectors: List<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+		if (originalHtml.isNotEmpty() && genericSelectorsSnapshot.isNotEmpty()) {
+			HtmlModificationStore.findCandidateGenericSelectorsInHtml(originalHtml, genericSelectorsSnapshot)
+		} else {
+			emptyList()
+		}
+	}
+}
 
 object HtmlModificationStore {
 	private const val MAX_RECORDS = 20
-	private const val MAX_HTML_CHARS = 384 * 1024
+	private const val MAX_HTML_CHARS = 256 * 1024
 
 	private val _lock = Any()
 	private val _byTarget = object : LinkedHashMap<String, HtmlModificationRecord>(32, 0.75f, true) {
@@ -44,11 +52,6 @@ object HtmlModificationStore {
 		} else {
 			originalHtml
 		}
-		val matchedGeneric = if (boundedHtml.isNotEmpty() && genericSelectors.isNotEmpty()) {
-			findCandidateGenericSelectorsInHtml(boundedHtml, genericSelectors)
-		} else {
-			emptyList()
-		}
 
 		val entry = HtmlModificationRecord(
 			target = target,
@@ -57,7 +60,7 @@ object HtmlModificationStore {
 			ts = ts,
 			originalHtml = boundedHtml,
 			domainSelectors = domainSelectors.distinct(),
-			matchedGenericSelectors = matchedGeneric,
+			genericSelectorsSnapshot = genericSelectors,
 			totalGenericCount = genericSelectors.size,
 			removedParams = removedParams,
 			removedParamDetails = removedParamDetails,
