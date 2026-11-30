@@ -339,6 +339,8 @@ data class ToolsStrings(
 	val appsFwWifi: String = "FW Wi-Fi",
 	val appsFwMobile: String = "FW Mobile",
 	val showSystemApps: String = "Show system apps",
+	val appsHttpsRejected: String = "Rejects CA certificate — using DNS domain filtering only",
+	val appsHttpsMayNotTrust: String = "Most non-browser apps ignore user CA on Android 7+ and fall back to DNS",
 	val proxiesAdd: String = "Add",
 	val proxiesDesc: String = "Route all or selected apps via SOCKS5 / HTTP CONNECT with leak protection.",
 	val proxiesEmpty: String = "No proxies configured yet.",

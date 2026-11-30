@@ -118,6 +118,7 @@ import com.renwixx.trueadblocker.data.THEME_OLED
 import com.renwixx.trueadblocker.engine.GitHubRepoItem
 import com.renwixx.trueadblocker.net.AdBlockVpnService
 import com.renwixx.trueadblocker.net.UpdateUiState
+import com.renwixx.trueadblocker.ui.theme.ShieldAmber
 import com.renwixx.trueadblocker.ui.theme.ShieldGreen
 import com.renwixx.trueadblocker.ui.theme.ShieldRed
 import java.text.NumberFormat
@@ -1222,6 +1223,7 @@ private fun AppsSubView(
 	val installedSet by vm.installedPkgSet.collectAsState()
 	val isLoading by vm.isAppsLoading.collectAsState()
 	val cfg by vm.config.collectAsState()
+	val tlsRejectedApps by vm.tlsRejectedApps.collectAsState()
 	val accent = MaterialTheme.colorScheme.primary
 
 	var tabIdx by remember { mutableIntStateOf(0) }
@@ -1351,6 +1353,8 @@ private fun AppsSubView(
 				items(filtered, key = { it.packageName }, contentType = { "app_row" }) { appItem ->
 					val isBypassed = cfg.bypassedApps.contains(appItem.packageName)
 					val isHttps = cfg.httpsInspectedApps.contains(appItem.packageName)
+					val isTlsRejected = isHttps && tlsRejectedApps.contains(appItem.packageName)
+					val isNonBrowserHttps = isHttps && !com.renwixx.trueadblocker.data.DEFAULT_BROWSER_PACKAGES.contains(appItem.packageName)
 					val isFwWifi = cfg.firewallWifiApps.contains(appItem.packageName)
 					val isFwMob = cfg.firewallMobileApps.contains(appItem.packageName)
 					val isProxied = proxiedAppSet.contains(appItem.packageName)
@@ -1385,6 +1389,20 @@ private fun AppsSubView(
 							Column(modifier = Modifier.weight(1f)) {
 								Text(appItem.label, fontWeight = FontWeight.Medium, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 								Text(appItem.packageName, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+								if (isTlsRejected) {
+									Text(
+										text = "⚠ ${t.appsHttpsRejected}",
+										fontSize = 11.sp,
+										color = ShieldAmber,
+										fontWeight = FontWeight.Medium,
+									)
+								} else if (isNonBrowserHttps) {
+									Text(
+										text = t.appsHttpsMayNotTrust,
+										fontSize = 10.5.sp,
+										color = MaterialTheme.colorScheme.onSurfaceVariant,
+									)
+								}
 							}
 						}
 
@@ -1402,7 +1420,7 @@ private fun AppsSubView(
 							AppPolicyPill(
 								label = "HTTPS",
 								isActive = isHttps,
-								activeColor = ShieldGreen,
+								activeColor = if (isTlsRejected) ShieldAmber else ShieldGreen,
 								onClick = { vm.toggleAppHttpsInspect(appItem.packageName) },
 							)
 							AppPolicyPill(
@@ -1474,6 +1492,7 @@ private fun NetworksSubView(
 	val sys = s.sys
 	val t = s.tools
 	val cfg by vm.config.collectAsState()
+	val tlsRejectedApps by vm.tlsRejectedApps.collectAsState()
 	val accent = MaterialTheme.colorScheme.primary
 
 	Column(modifier = Modifier.fillMaxSize()) {

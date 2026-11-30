@@ -38,6 +38,7 @@ import com.renwixx.trueadblocker.engine.GitHubRepoItem
 import com.renwixx.trueadblocker.net.AdBlockTileService
 import com.renwixx.trueadblocker.net.AdBlockVpnService
 import com.renwixx.trueadblocker.net.AppUpdater
+import com.renwixx.trueadblocker.net.MitmProxy
 import com.renwixx.trueadblocker.net.UpdateInfo
 import com.renwixx.trueadblocker.net.UpdateUiState
 import com.renwixx.trueadblocker.net.UpstreamProxy
@@ -179,6 +180,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	val stagedImport: StateFlow<Pair<String, BackupInspection>?> = _stagedImport.asStateFlow()
 
 	val updateState: StateFlow<UpdateUiState> = AppUpdater.state
+	val tlsRejectedApps: StateFlow<Set<String>> = MitmProxy.tlsRejectedApps
 
 	private val _toastChannel = Channel<String>(Channel.BUFFERED)
 	val toastEvents: Flow<String> = _toastChannel.receiveAsFlow()
@@ -707,12 +709,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	}
 
 	fun toggleAppHttpsInspect(pkg: String) {
+		var isNowEnabled = false
 		prefs.update { cur ->
 			val next = cur.httpsInspectedApps.toMutableSet()
-			if (!next.add(pkg))
+			isNowEnabled = next.add(pkg)
+			if (!isNowEnabled)
 				next.remove(pkg)
 			cur.copy(httpsInspectedApps = next)
 		}
+		if (isNowEnabled && !com.renwixx.trueadblocker.data.DEFAULT_BROWSER_PACKAGES.contains(pkg))
+			postMessage(currentStrings().tools.appsHttpsMayNotTrust)
 	}
 
 	fun toggleAppFirewallWifi(pkg: String) {

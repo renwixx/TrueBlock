@@ -11,6 +11,9 @@ import com.renwixx.trueadblocker.data.TrafficSample
 import com.renwixx.trueadblocker.engine.PrivacySanitizer
 import com.renwixx.trueadblocker.engine.RuleEngine
 import com.renwixx.trueadblocker.engine.StrippedParamDetail
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -94,6 +97,7 @@ class MitmProxy(
 
 	fun clearPinnedHosts() {
 		_pinnedBypassMap.clear()
+		_tlsRejectedApps.value = emptySet()
 	}
 
 	private fun isHostPinnedForApp(appPkg: String, host: String): Boolean {
@@ -127,8 +131,11 @@ class MitmProxy(
 		synchronized(_pinnedBypassMap) {
 			val entry = _pinnedBypassMap.getOrPut(key) { PinnedHostEntry(host, 0, 0L) }
 			entry.failCount++
-			if (entry.failCount >= 2)
+			if (entry.failCount >= 2) {
 				entry.bypassUntilMs = now + PINNED_BYPASS_TTL_MS
+				if (appPkg.isNotEmpty() && !_tlsRejectedApps.value.contains(appPkg))
+					_tlsRejectedApps.value = _tlsRejectedApps.value + appPkg
+			}
 		}
 	}
 
@@ -971,6 +978,9 @@ class MitmProxy(
 	}
 
 	companion object {
+		private val _tlsRejectedApps = MutableStateFlow<Set<String>>(emptySet())
+		val tlsRejectedApps: StateFlow<Set<String>> = _tlsRejectedApps.asStateFlow()
+
 		private const val MAX_COSMETIC_HTML_BYTES = 1_572_864
 		private const val TUNNEL_IDLE_TIMEOUT_MS = 300_000
 		private const val PINNED_BYPASS_TTL_MS = 6L * 3_600_000L
