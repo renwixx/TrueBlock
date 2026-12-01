@@ -181,6 +181,38 @@ data class AppHourlyBucket(
 
 @Immutable
 @Entity(
+	tableName = "daily_traffic_stats",
+	primaryKeys = ["dayEpoch", "appPkg"],
+	indices = [
+		Index(value = ["dayEpoch"]),
+	],
+)
+data class DailyAppBucket(
+	val dayEpoch: Long,
+	val appPkg: String,
+	val blockedCount: Long,
+	val allowedCount: Long,
+)
+
+@Immutable
+data class DailyBucket(
+	val dayEpoch: Long,
+	val blockedCount: Long,
+	val allowedCount: Long,
+)
+
+@Immutable
+data class RetryStormRow(
+	val host: String,
+	val appPkg: String,
+	val blockedLastHour: Long,
+	val firstTs: Long,
+	val lastTs: Long,
+	val lastRule: String,
+)
+
+@Immutable
+@Entity(
 	tableName = "app_traffic_stats",
 	indices = [
 		Index(value = ["totalHits"]),
@@ -482,6 +514,17 @@ interface TrafficDao {
 	@Insert(onConflict = OnConflictStrategy.IGNORE)
 	suspend fun insertRawBatch(items: List<RawLog>)
 
+	@Query(
+		"""
+		INSERT INTO daily_traffic_stats (dayEpoch, appPkg, blockedCount, allowedCount)
+		VALUES (:dayEpoch, :appPkg, :blockedDelta, :allowedDelta)
+		ON CONFLICT(dayEpoch, appPkg) DO UPDATE SET
+			blockedCount = blockedCount + :blockedDelta,
+			allowedCount = allowedCount + :allowedDelta
+		"""
+	)
+	suspend fun upsertDailyBucket(dayEpoch: Long, appPkg: String, blockedDelta: Long, allowedDelta: Long)
+
 	@Transaction
 	suspend fun flushSamples(
 		aggItems: Collection<AggBatchItem>,
@@ -493,6 +536,7 @@ interface TrafficDao {
 		totalAllowedDelta: Long,
 		totalCnameDelta: Long,
 		appHourlyItems: Collection<AppHourlyBatchItem> = emptyList(),
+		dailyItems: Collection<DailyBatchItem> = emptyList(),
 	) {
 		for (item in aggItems) {
 			upsertAgg(
@@ -519,6 +563,8 @@ interface TrafficDao {
 			upsertHourlyBucket(hb.hourEpoch, hb.blockedDelta, hb.allowedDelta)
 		for (ahb in appHourlyItems)
 			upsertAppHourlyBucket(ahb.appPkg, ahb.hourEpoch, ahb.blockedDelta, ahb.allowedDelta)
+		for (dbItem in dailyItems)
+			upsertDailyBucket(dbItem.dayEpoch, dbItem.appPkg, dbItem.blockedDelta, dbItem.allowedDelta)
 		for (ab in appItems)
 			upsertAppStat(ab.appPkg, ab.totalDelta, ab.blockedDelta, ab.lastSeen)
 		if (rawItems.isNotEmpty())
@@ -541,6 +587,9 @@ interface TrafficDao {
 
 	@Query("DELETE FROM app_hourly_traffic_stats WHERE hourEpoch < :minHourEpoch")
 	suspend fun trimAppHourlyBefore(minHourEpoch: Int)
+
+	@Query("DELETE FROM daily_traffic_stats WHERE dayEpoch < :minDayEpoch")
+	suspend fun trimDailyBefore(minDayEpoch: Long)
 
 	@Query("SELECT COUNT(*) FROM traffic_agg")
 	suspend fun countAgg(): Int
@@ -697,6 +746,76 @@ interface TrafficDao {
 		limit: Int = 50,
 	): List<RuleSourceStatRow>
 
+	@Query(
+		"""
+		SELECT
+			dayEpoch AS dayEpoch,
+			COALESCE(SUM(blockedCount), 0) AS blockedCount,
+			COALESCE(SUM(allowedCount), 0) AS allowedCount
+		FROM daily_traffic_stats
+		WHERE dayEpoch >= :sinceDay
+		AND (:appPkg = '' OR appPkg = :appPkg)
+		GROUP BY dayEpoch
+		ORDER BY dayEpoch ASC
+		"""
+	)
+	suspend fun getDailyActivity(sinceDay: Long, appPkg: String = ""): List<DailyBucket>
+
+	@Query(
+		"""
+		SELECT
+			COALESCE(SUM(blockedCount), 0) AS blockedCount,
+			COALESCE(SUM(allowedCount), 0) AS allowedCount
+		FROM daily_traffic_stats
+		WHERE dayEpoch >= :sinceDay
+		AND (:appPkg = '' OR appPkg = :appPkg)
+		"""
+	)
+	suspend fun getDailyPeriodTotals(sinceDay: Long, appPkg: String = ""): PeriodTotals
+
+	@Query(
+		"""
+		SELECT
+			d.appPkg AS appPkg,
+			SUM(d.blockedCount + d.allowedCount) AS totalHits,
+			SUM(d.blockedCount) AS blockedHits,
+			(SELECT COUNT(*) FROM traffic_agg a WHERE a.lastApp = d.appPkg AND a.lastSeen >= :sinceTs) AS uniqueDomains
+		FROM daily_traffic_stats d
+		WHERE d.appPkg != '' AND d.appPkg != 'System DNS' AND d.dayEpoch >= :sinceDay
+		GROUP BY d.appPkg
+		ORDER BY SUM(d.blockedCount) DESC, SUM(d.blockedCount + d.allowedCount) DESC
+		LIMIT :limit
+		"""
+	)
+	suspend fun getTopAppsBreakdownDailySince(sinceDay: Long, sinceTs: Long, limit: Int = 60): List<AppTrafficRow>
+
+	@Query(
+		"""
+		SELECT
+			host AS host,
+			appPkg AS appPkg,
+			COUNT(*) AS blockedLastHour,
+			MIN(ts) AS firstTs,
+			MAX(ts) AS lastTs,
+			MAX(matchedRule) AS lastRule
+		FROM traffic_raw
+		WHERE isBlocked = 1
+		AND host != ''
+		AND ts >= :sinceTs
+		AND (:appPkg = '' OR appPkg = :appPkg)
+		GROUP BY host, appPkg
+		HAVING COUNT(*) >= :minHits
+		ORDER BY COUNT(*) DESC
+		LIMIT :limit
+		"""
+	)
+	suspend fun getRetryStormsSince(
+		sinceTs: Long,
+		appPkg: String = "",
+		minHits: Int = 30,
+		limit: Int = 12,
+	): List<RetryStormRow>
+
 	@Query("DELETE FROM traffic_agg")
 	suspend fun clearAgg()
 
@@ -712,6 +831,9 @@ interface TrafficDao {
 	@Query("DELETE FROM app_hourly_traffic_stats")
 	suspend fun clearAppHourly()
 
+	@Query("DELETE FROM daily_traffic_stats")
+	suspend fun clearDaily()
+
 	@Query("DELETE FROM app_traffic_stats")
 	suspend fun clearAppStats()
 
@@ -722,6 +844,7 @@ interface TrafficDao {
 		clearTotals()
 		clearHourly()
 		clearAppHourly()
+		clearDaily()
 		clearAppStats()
 	}
 
@@ -733,6 +856,9 @@ interface TrafficDao {
 
 	@Query("DELETE FROM app_hourly_traffic_stats WHERE appPkg = :pkg")
 	suspend fun deleteAppHourlyByApp(pkg: String)
+
+	@Query("DELETE FROM daily_traffic_stats WHERE appPkg = :pkg")
+	suspend fun deleteDailyByApp(pkg: String)
 
 	@Query("UPDATE traffic_agg SET lastApp = '' WHERE lastApp = :pkg AND hitCount > :appTotalHits")
 	suspend fun detachSharedAggApp(pkg: String, appTotalHits: Long)
@@ -785,6 +911,13 @@ data class HourlyBatchItem(
 data class AppHourlyBatchItem(
 	val appPkg: String,
 	val hourEpoch: Long,
+	var blockedDelta: Long,
+	var allowedDelta: Long,
+)
+
+data class DailyBatchItem(
+	val dayEpoch: Long,
+	val appPkg: String,
 	var blockedDelta: Long,
 	var allowedDelta: Long,
 )
@@ -1093,6 +1226,35 @@ private val MIGRATION_5_6 = object : Migration(5, 6) {
 	}
 }
 
+private val MIGRATION_6_7 = object : Migration(6, 7) {
+	override fun migrate(db: SupportSQLiteDatabase) {
+		db.execSQL(
+			"""
+			CREATE TABLE IF NOT EXISTS `daily_traffic_stats` (
+				`dayEpoch` INTEGER NOT NULL,
+				`appPkg` TEXT NOT NULL,
+				`blockedCount` INTEGER NOT NULL,
+				`allowedCount` INTEGER NOT NULL,
+				PRIMARY KEY(`dayEpoch`, `appPkg`)
+			)
+			""".trimIndent()
+		)
+		db.execSQL("CREATE INDEX IF NOT EXISTS `index_daily_traffic_stats_dayEpoch` ON `daily_traffic_stats` (`dayEpoch`)")
+		db.execSQL(
+			"""
+			INSERT OR REPLACE INTO `daily_traffic_stats` (`dayEpoch`, `appPkg`, `blockedCount`, `allowedCount`)
+			SELECT
+				(`hourEpoch` / 24) AS `d`,
+				`appPkg`,
+				SUM(`blockedCount`),
+				SUM(`allowedCount`)
+			FROM `app_hourly_traffic_stats`
+			GROUP BY `d`, `appPkg`
+			""".trimIndent()
+		)
+	}
+}
+
 @Database(
 	entities = [
 		AggregatedLog::class,
@@ -1103,9 +1265,10 @@ private val MIGRATION_5_6 = object : Migration(5, 6) {
 		TrafficTotalsEntity::class,
 		HourlyBucket::class,
 		AppHourlyBucket::class,
+		DailyAppBucket::class,
 		AppTrafficStatEntity::class,
 	],
-	version = 6,
+	version = 7,
 	exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1127,7 +1290,7 @@ abstract class AppDatabase : RoomDatabase() {
 					AppDatabase::class.java,
 					"true_adblocker.db",
 				)
-					.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+					.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 					.setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
 					.fallbackToDestructiveMigrationOnDowngrade()
 					.build()
@@ -1229,6 +1392,7 @@ class TrafficPipeline(
 		val aggMap = HashMap<String, AggBatchItem>(samples.size)
 		val hourlyMap = HashMap<Long, HourlyBatchItem>(4)
 		val appHourlyMap = HashMap<String, AppHourlyBatchItem>(16)
+		val dailyMap = HashMap<String, DailyBatchItem>(16)
 		val appMap = HashMap<String, AppBatchItem>(16)
 		val rawList = ArrayList<RawLog>(samples.size)
 		val cfg = _prefs.state.value
@@ -1306,6 +1470,17 @@ class TrafficPipeline(
 				hb.allowedDelta += aDelta
 			}
 
+			val day = s.ts / 86_400_000L
+			val dailyPkg = if (s.appPkg == "System DNS") "" else s.appPkg
+			val dKey = "$day|$dailyPkg"
+			val dbItem = dailyMap[dKey]
+			if (dbItem == null) {
+				dailyMap[dKey] = DailyBatchItem(day, dailyPkg, bDelta, aDelta)
+			} else {
+				dbItem.blockedDelta += bDelta
+				dbItem.allowedDelta += aDelta
+			}
+
 			if (s.appPkg.isNotEmpty() && s.appPkg != "System DNS") {
 				val ahKey = "${s.appPkg}|$hour"
 				val ahb = appHourlyMap[ahKey]
@@ -1359,14 +1534,17 @@ class TrafficPipeline(
 				totalAllowedDelta = totalAllowedDelta,
 				totalCnameDelta = totalCnameDelta,
 				appHourlyItems = appHourlyMap.values,
+				dailyItems = dailyMap.values,
 			)
 			_flushCounter++
 			if (_flushCounter % 25 == 0) {
 				if (cfg.isRawLoggingEnabled)
 					_dao.trimRaw(cfg.maxRawEntries)
-				val minHour = ((System.currentTimeMillis() / 3_600_000L) - 72L).toInt()
+				val nowMs = System.currentTimeMillis()
+				val minHour = ((nowMs / 3_600_000L) - 72L).toInt()
 				_dao.trimHourlyBefore(minHour)
 				_dao.trimAppHourlyBefore(minHour)
+				_dao.trimDailyBefore((nowMs / 86_400_000L) - 35L)
 				val count = _dao.countAgg()
 				if (count > cfg.maxAggEntries)
 					_dao.trimOldestAgg((count - cfg.maxAggEntries) + 1000)

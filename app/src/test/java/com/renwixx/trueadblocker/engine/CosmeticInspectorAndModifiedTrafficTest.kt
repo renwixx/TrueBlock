@@ -9,6 +9,7 @@ import com.renwixx.trueadblocker.data.AppPrefs
 import com.renwixx.trueadblocker.data.CustomRule
 import com.renwixx.trueadblocker.data.MODE_EXACT
 import com.renwixx.trueadblocker.data.MODE_WILDCARD
+import com.renwixx.trueadblocker.data.RawLog
 import com.renwixx.trueadblocker.data.TrafficPipeline
 import com.renwixx.trueadblocker.data.TrafficSample
 import com.renwixx.trueadblocker.net.HtmlModificationStore
@@ -399,5 +400,67 @@ class CosmeticInspectorAndModifiedTrafficTest {
 		val ruleSources = dao.getTopRuleSourcesRaw(appPkg = "", sinceTs = since24h, limit = 10)
 		assertEquals(1, ruleSources.size)
 		assertEquals(100L, ruleSources[0].blockedHits)
+	}
+
+	@Test
+	fun dailyTrafficStatsAndRetryStormDetectorWorkCorrectly() = runBlocking {
+		val now = System.currentTimeMillis()
+		val today = now / 86_400_000L
+		val dao = db.trafficDao()
+
+		dao.upsertDailyBucket(today - 10L, "com.noisy.app", blockedDelta = 500L, allowedDelta = 50L)
+		dao.upsertDailyBucket(today, "com.noisy.app", blockedDelta = 200L, allowedDelta = 20L)
+		dao.upsertDailyBucket(today, "com.clean.app", blockedDelta = 5L, allowedDelta = 95L)
+
+		val totals7d = dao.getDailyPeriodTotals(today - 6L, "")
+		assertEquals(205L, totals7d.blockedCount)
+		assertEquals(115L, totals7d.allowedCount)
+
+		val totals30d = dao.getDailyPeriodTotals(today - 29L, "")
+		assertEquals(705L, totals30d.blockedCount)
+		assertEquals(165L, totals30d.allowedCount)
+
+		val dailySeries = dao.getDailyActivity(today - 29L, "com.noisy.app")
+		assertEquals(2, dailySeries.size)
+
+		val topApps30d = dao.getTopAppsBreakdownDailySince(today - 29L, now - 30L * 86_400_000L, 10)
+		assertEquals("com.noisy.app", topApps30d[0].appPkg)
+		assertEquals(700L, topApps30d[0].blockedHits)
+
+		// Seed a retry storm (40 blocked hits in 2 minutes) vs normal traffic (5 hits)
+		val rawBatch = ArrayList<RawLog>(45)
+		for (i in 0 until 40) {
+			rawBatch.add(
+				RawLog(
+					target = "metrics.noisy.test",
+					host = "metrics.noisy.test",
+					proto = "DNS",
+					isBlocked = true,
+					appPkg = "com.noisy.app",
+					matchedRule = "HaGeZi",
+					ts = now - (40 - i) * 3_000L,
+				)
+			)
+		}
+		for (i in 0 until 5) {
+			rawBatch.add(
+				RawLog(
+					target = "normal.ad.test",
+					host = "normal.ad.test",
+					proto = "DNS",
+					isBlocked = true,
+					appPkg = "com.clean.app",
+					matchedRule = "OISD",
+					ts = now - i * 10_000L,
+				)
+			)
+		}
+		dao.insertRawBatch(rawBatch)
+
+		val storms = dao.getRetryStormsSince(sinceTs = now - 3_600_000L, appPkg = "", minHits = 30, limit = 10)
+		assertEquals(1, storms.size)
+		assertEquals("metrics.noisy.test", storms[0].host)
+		assertEquals("com.noisy.app", storms[0].appPkg)
+		assertEquals(40L, storms[0].blockedLastHour)
 	}
 }

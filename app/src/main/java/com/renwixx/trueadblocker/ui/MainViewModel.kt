@@ -24,6 +24,7 @@ import com.renwixx.trueadblocker.data.BackupInspection
 import com.renwixx.trueadblocker.data.BackupSections
 import com.renwixx.trueadblocker.data.BlocklistSource
 import com.renwixx.trueadblocker.data.CustomRule
+import com.renwixx.trueadblocker.data.DailyBucket
 import com.renwixx.trueadblocker.data.DomainStatRow
 import com.renwixx.trueadblocker.data.HourlyBucket
 import com.renwixx.trueadblocker.data.HttpsDomainGroup
@@ -31,6 +32,7 @@ import com.renwixx.trueadblocker.data.MODE_EXACT
 import com.renwixx.trueadblocker.data.MODE_WILDCARD
 import com.renwixx.trueadblocker.data.ProxyProfile
 import com.renwixx.trueadblocker.data.RawLog
+import com.renwixx.trueadblocker.data.RetryStormRow
 import com.renwixx.trueadblocker.data.RuleSourceStatRow
 import com.renwixx.trueadblocker.data.TrackerParamStat
 import com.renwixx.trueadblocker.data.escapeSqlLike
@@ -96,6 +98,8 @@ data class RuleFilter(
 const val ANALYTICS_PERIOD_ALL = 0
 const val ANALYTICS_PERIOD_24H = 24
 const val ANALYTICS_PERIOD_72H = 72
+const val ANALYTICS_PERIOD_7D = 168
+const val ANALYTICS_PERIOD_30D = 720
 
 const val ANALYTICS_SORT_BLOCKED = 0
 const val ANALYTICS_SORT_RATE = 1
@@ -107,6 +111,7 @@ data class AnalyticsFilterState(
 	val appPkg: String = "",
 	val domainStatusFilter: Int = 1,
 	val appSortMode: Int = ANALYTICS_SORT_BLOCKED,
+	val excludedApps: Set<String> = emptySet(),
 )
 
 data class AnalyticsScopeSummary(
@@ -115,6 +120,8 @@ data class AnalyticsScopeSummary(
 	val totalAllowed: Long = 0L,
 	val globalTotalRequests: Long = 0L,
 	val globalTotalBlocked: Long = 0L,
+	val excludedRequests: Long = 0L,
+	val excludedBlocked: Long = 0L,
 )
 
 data class InstalledAppItem(
@@ -180,6 +187,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 	private val _hourlyBuckets = MutableStateFlow<List<HourlyBucket>>(emptyList())
 	val hourlyBuckets: StateFlow<List<HourlyBucket>> = _hourlyBuckets.asStateFlow()
+
+	private val _dailyBuckets = MutableStateFlow<List<DailyBucket>>(emptyList())
+	val dailyBuckets: StateFlow<List<DailyBucket>> = _dailyBuckets.asStateFlow()
+
+	private val _retryStorms = MutableStateFlow<List<RetryStormRow>>(emptyList())
+	val retryStorms: StateFlow<List<RetryStormRow>> = _retryStorms.asStateFlow()
 
 	private val _analyticsFilter = MutableStateFlow(AnalyticsFilterState())
 	val analyticsFilter: StateFlow<AnalyticsFilterState> = _analyticsFilter.asStateFlow()
@@ -359,6 +372,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		updateAnalyticsFilter { it.copy(appPkg = appPkg) }
 	}
 
+	fun toggleAnalyticsExcludedApp(appPkg: String) {
+		if (appPkg.isBlank())
+			return
+		updateAnalyticsFilter { cur ->
+			val next = if (cur.excludedApps.contains(appPkg)) cur.excludedApps - appPkg else cur.excludedApps + appPkg
+			cur.copy(excludedApps = next)
+		}
+	}
+
+	fun clearAnalyticsExcludedApps() {
+		updateAnalyticsFilter { it.copy(excludedApps = emptySet()) }
+	}
+
 	fun updateAnalyticsFilter(transform: (AnalyticsFilterState) -> AnalyticsFilterState) {
 		val next = transform(_analyticsFilter.value)
 		if (next == _analyticsFilter.value)
@@ -372,41 +398,57 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		viewModelScope.launch(Dispatchers.IO) {
 			val f = _analyticsFilter.value
 			val now = System.currentTimeMillis()
+			val isDailyMode = f.periodHours >= ANALYTICS_PERIOD_7D
+			val periodDays = (f.periodHours / 24).coerceAtLeast(1)
+			val sinceDay = (now / 86_400_000L) - (periodDays - 1).toLong()
 			val chartHours = if (f.periodHours == ANALYTICS_PERIOD_72H) 72L else 24L
 			val chartSince = now - chartHours * 3_600_000L
 			val periodSince = if (f.periodHours > 0) now - f.periodHours.toLong() * 3_600_000L else 0L
 			val appPkg = f.appPkg
 
-			_hourlyBuckets.value = if (appPkg.isEmpty()) {
-				_db.trafficDao().getHourlyActivity(chartSince)
+			if (isDailyMode) {
+				_dailyBuckets.value = _db.trafficDao().getDailyActivity(sinceDay, appPkg)
 			} else {
-				_db.trafficDao().getHourlyActivityForApp(appPkg, chartSince)
+				_hourlyBuckets.value = if (appPkg.isEmpty()) {
+					_db.trafficDao().getHourlyActivity(chartSince)
+				} else {
+					_db.trafficDao().getHourlyActivityForApp(appPkg, chartSince)
+				}
 			}
 
-			val apps = if (periodSince > 0L) {
-				_db.trafficDao().getTopAppsBreakdownSince(periodSince, 60)
-			} else {
-				_db.trafficDao().getTopAppsBreakdown(60)
+			val apps = when {
+				isDailyMode -> _db.trafficDao().getTopAppsBreakdownDailySince(sinceDay, periodSince, 60)
+				periodSince > 0L -> _db.trafficDao().getTopAppsBreakdownSince(periodSince, 60)
+				else -> _db.trafficDao().getTopAppsBreakdown(60)
 			}
 			_topAppsBreakdown.value = apps
 
 			val globalTotalReq: Long
 			val globalTotalBlocked: Long
-			val scopeReq: Long
-			val scopeBlocked: Long
-			val scopeAllowed: Long
-			if (periodSince > 0L) {
+			var scopeReq: Long
+			var scopeBlocked: Long
+			if (isDailyMode) {
+				val g = _db.trafficDao().getDailyPeriodTotals(sinceDay, "")
+				globalTotalBlocked = g.blockedCount
+				globalTotalReq = g.blockedCount + g.allowedCount
+				if (appPkg.isEmpty()) {
+					scopeBlocked = g.blockedCount
+					scopeReq = globalTotalReq
+				} else {
+					val a = _db.trafficDao().getDailyPeriodTotals(sinceDay, appPkg)
+					scopeBlocked = a.blockedCount
+					scopeReq = a.blockedCount + a.allowedCount
+				}
+			} else if (periodSince > 0L) {
 				val g = _db.trafficDao().getPeriodTotals(periodSince)
 				globalTotalBlocked = g.blockedCount
 				globalTotalReq = g.blockedCount + g.allowedCount
 				if (appPkg.isEmpty()) {
 					scopeBlocked = g.blockedCount
-					scopeAllowed = g.allowedCount
 					scopeReq = globalTotalReq
 				} else {
 					val a = _db.trafficDao().getPeriodTotalsForApp(appPkg, periodSince)
 					scopeBlocked = a.blockedCount
-					scopeAllowed = a.allowedCount
 					scopeReq = a.blockedCount + a.allowedCount
 				}
 			} else {
@@ -415,28 +457,63 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 				if (appPkg.isEmpty()) {
 					scopeReq = globalTotalReq
 					scopeBlocked = globalTotalBlocked
-					scopeAllowed = (globalTotalReq - globalTotalBlocked).coerceAtLeast(0L)
 				} else {
 					val st = _db.trafficDao().getAppStat(appPkg)
 					scopeReq = st?.totalHits ?: 0L
 					scopeBlocked = st?.blockedHits ?: 0L
-					scopeAllowed = (scopeReq - scopeBlocked).coerceAtLeast(0L)
 				}
 			}
+
+			var exclReq = 0L
+			var exclBlocked = 0L
+			if (appPkg.isEmpty() && f.excludedApps.isNotEmpty()) {
+				val byPkg = apps.associateBy { it.appPkg }
+				for (exPkg in f.excludedApps) {
+					val row = byPkg[exPkg]
+					if (row != null) {
+						exclReq += row.totalHits
+						exclBlocked += row.blockedHits
+					} else if (isDailyMode) {
+						val p = _db.trafficDao().getDailyPeriodTotals(sinceDay, exPkg)
+						exclReq += p.blockedCount + p.allowedCount
+						exclBlocked += p.blockedCount
+					} else if (periodSince > 0L) {
+						val p = _db.trafficDao().getPeriodTotalsForApp(exPkg, periodSince)
+						exclReq += p.blockedCount + p.allowedCount
+						exclBlocked += p.blockedCount
+					} else {
+						val st = _db.trafficDao().getAppStat(exPkg)
+						if (st != null) {
+							exclReq += st.totalHits
+							exclBlocked += st.blockedHits
+						}
+					}
+				}
+				scopeReq = (scopeReq - exclReq).coerceAtLeast(0L)
+				scopeBlocked = (scopeBlocked - exclBlocked).coerceAtLeast(0L)
+			}
+
 			_analyticsScopeSummary.value = AnalyticsScopeSummary(
 				totalRequests = scopeReq,
 				totalBlocked = scopeBlocked,
-				totalAllowed = scopeAllowed,
+				totalAllowed = (scopeReq - scopeBlocked).coerceAtLeast(0L),
 				globalTotalRequests = globalTotalReq,
 				globalTotalBlocked = globalTotalBlocked,
+				excludedRequests = exclReq,
+				excludedBlocked = exclBlocked,
 			)
 
-			_topDomainsBreakdown.value = _db.trafficDao().getTopDomainsBreakdown(
+			val rawDomains = _db.trafficDao().getTopDomainsBreakdown(
 				appPkg = appPkg,
 				sinceTs = periodSince,
 				statusFilter = f.domainStatusFilter,
-				limit = 20,
+				limit = 35,
 			)
+			_topDomainsBreakdown.value = if (appPkg.isEmpty() && f.excludedApps.isNotEmpty()) {
+				rawDomains.filterNot { f.excludedApps.contains(it.lastApp) }.take(20)
+			} else {
+				rawDomains.take(20)
+			}
 
 			val rawSources = _db.trafficDao().getTopRuleSourcesRaw(
 				appPkg = appPkg,
@@ -456,6 +533,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 				.map { (name, pair) -> RuleSourceStatRow(name, pair.first, pair.second) }
 				.sortedByDescending { it.blockedHits }
 				.take(12)
+
+			_retryStorms.value = _db.trafficDao().getRetryStormsSince(
+				sinceTs = now - 3_600_000L,
+				appPkg = appPkg,
+				minHits = 30,
+				limit = 12,
+			)
 		}
 	}
 
