@@ -295,7 +295,7 @@ class TunL3Router(
 			}
 
 			if (_engine != null && host != dstIpStr) {
-				val dv = _engine.matchDns(host)
+				val dv = _engine.matchDns(host, appPkg)
 				if (dv.isBlocked) {
 					logBlockedThrottled("$appPkg|$host|UDP_DNS", host, "UDP", appPkg, dv.summaryText())
 					return
@@ -673,7 +673,7 @@ class TunL3Router(
 				}
 
 				if (_engine != null && host != dstIpStr) {
-					val dv = _engine.matchDns(host)
+					val dv = _engine.matchDns(host, appPkg)
 					if (dv.isBlocked) {
 						logBlockedThrottled("$appPkg|$host|TCP_DNS", host, "TCP", appPkg, dv.summaryText())
 						val rst = buildIpv4TcpPacket(dstIp, srcIp, dstPort, srcPort, 0L, (seqNum + 1L) and 0xFFFFFFFFL, FLAG_RST or FLAG_ACK, ByteArray(0))

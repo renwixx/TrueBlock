@@ -353,9 +353,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		_ruleFilter.value = transform(_ruleFilter.value)
 	}
 
-	fun evaluateLive(target: String, isRoute: Boolean) = engine.evaluateTargetLive(target, isRoute)
+	fun evaluateLive(target: String, isRoute: Boolean, appPkg: String = "") = engine.evaluateTargetLive(target, isRoute, appPkg)
 
-	fun matchCustomFast(target: String, isRoute: Boolean) = engine.matchCustomOnly(target, isRoute)
+	fun matchCustomFast(target: String, isRoute: Boolean, appPkg: String = "") = engine.matchCustomOnly(target, isRoute, appPkg)
 
 	fun snoozeProtection(minutes: Int) {
 		AdBlockVpnService.snooze(_app, minutes)
@@ -563,13 +563,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	fun saveCustomRule(rule: CustomRule) {
 		viewModelScope.launch(Dispatchers.IO) {
 			val cleanPattern = rule.pattern.trim()
+			val normalizedApps = CustomRule.encodeAppPackages(rule.targetAppSet())
 			val updated = rule.copy(
 				pattern = cleanPattern,
+				appPackages = normalizedApps,
 				createdAt = System.currentTimeMillis(),
 			)
-			_db.ruleDao().deleteByPattern(cleanPattern, !updated.isAllow)
+			_db.ruleDao().deleteByPatternAndApps(cleanPattern, !updated.isAllow, updated.appPackages)
 			_db.ruleDao().upsert(updated)
 			engine.reloadCustomRulesOnly()
+			AdBlockVpnService.instance?.refreshTunnelModeIfNeeded()
 			val sys = currentStrings().sys
 			postMessage(if (updated.isAllow) sys.msgSavedAllow else sys.msgSavedBlock)
 		}
@@ -584,9 +587,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			val effectivePattern = if (isLikelyTruncatedRoute && !clean.endsWith('*')) "$clean*" else clean
 			val effectiveMode = if (isLikelyTruncatedRoute) MODE_WILDCARD else MODE_EXACT
 
-			// Remove opposite and stale rules for this exact pattern so the latest user decision always wins
-			_db.ruleDao().deleteByPattern(effectivePattern, isMakeBlocked)
-			_db.ruleDao().deleteByPattern(effectivePattern, !isMakeBlocked)
+			// Remove opposite and stale global rules for this exact pattern so the latest user decision always wins
+			_db.ruleDao().deleteByPatternAndApps(effectivePattern, isMakeBlocked, "")
+			_db.ruleDao().deleteByPatternAndApps(effectivePattern, !isMakeBlocked, "")
 			_db.ruleDao().upsert(
 				CustomRule(
 					pattern = effectivePattern,
@@ -598,6 +601,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 				)
 			)
 			engine.reloadCustomRulesOnly()
+			AdBlockVpnService.instance?.refreshTunnelModeIfNeeded()
 			val m = currentStrings().main
 			postMessage(if (isMakeBlocked) "${m.filterBlocked}: $effectivePattern" else "${m.filterAllowed}: $effectivePattern")
 		}
@@ -607,6 +611,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		viewModelScope.launch(Dispatchers.IO) {
 			_db.ruleDao().setEnabled(rule.id, !rule.isEnabled)
 			engine.reloadCustomRulesOnly()
+			AdBlockVpnService.instance?.refreshTunnelModeIfNeeded()
 		}
 	}
 
@@ -614,6 +619,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		viewModelScope.launch(Dispatchers.IO) {
 			_db.ruleDao().deleteById(id)
 			engine.reloadCustomRulesOnly()
+			AdBlockVpnService.instance?.refreshTunnelModeIfNeeded()
 		}
 	}
 

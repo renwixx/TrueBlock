@@ -57,6 +57,7 @@ class CompiledCustomRule(
 	val normPattern: String,
 	val isSchemeIncluded: Boolean,
 	val compiledRegex: Regex?,
+	val appSet: Set<String> = emptySet(),
 )
 
 class FastRouteRule(
@@ -98,9 +99,12 @@ class CustomSnapshot(
 	val blockZones: Map<String, CustomRule> = emptyMap(),
 	val allowComplex: List<CompiledCustomRule> = emptyList(),
 	val blockComplex: List<CompiledCustomRule> = emptyList(),
+	val perAppRules: List<CompiledCustomRule> = emptyList(),
 	val domainCount: Int = 0,
 	val routeCount: Int = 0,
-)
+) {
+	val hasPerAppRules: Boolean get() = perAppRules.isNotEmpty()
+}
 
 class BlocklistSnapshot(
 	val allowExact: Map<String, String> = emptyMap(),
@@ -361,6 +365,7 @@ class RuleEngine(
 
 	private data class CustomCandidate(
 		val verdict: MatchVerdict,
+		val isPerApp: Boolean,
 		val createdAt: Long,
 		val id: Long,
 		val specificity: Int,
@@ -370,6 +375,8 @@ class RuleEngine(
 	private fun isCandidateHigherPriority(next: CustomCandidate, cur: CustomCandidate?): Boolean {
 		if (cur == null)
 			return true
+		if (next.isPerApp != cur.isPerApp)
+			return next.isPerApp
 		if (next.createdAt != cur.createdAt)
 			return next.createdAt > cur.createdAt
 		if (next.id != cur.id)
@@ -408,17 +415,21 @@ class RuleEngine(
 		return if (bestZone != null && bestRule != null) bestZone!! to bestRule!! else null
 	}
 
+	fun hasPerAppCustomRules(): Boolean = _customSnap.hasPerAppRules
+
 	private fun matchCustomBest(
 		cs: CustomSnapshot,
 		host: String,
 		fullUrl: String?,
 		hostWithPath: String?,
+		appPkg: String = "",
 	): MatchVerdict? {
 		var best: CustomCandidate? = null
 
-		fun consider(rule: CustomRule, verdict: MatchVerdict, specOverride: Int? = null) {
+		fun consider(rule: CustomRule, verdict: MatchVerdict, specOverride: Int? = null, isPerApp: Boolean = false) {
 			val cand = CustomCandidate(
 				verdict = verdict,
+				isPerApp = isPerApp,
 				createdAt = rule.createdAt,
 				id = rule.id,
 				specificity = specOverride ?: ruleSpecificity(rule),
@@ -460,15 +471,32 @@ class RuleEngine(
 				consider(r.raw, MatchVerdict(true, r.raw.pattern, formatCustomSource(r.raw)))
 		}
 
+		if (appPkg.isNotEmpty() && cs.perAppRules.isNotEmpty()) {
+			for (r in cs.perAppRules) {
+				if (!r.appSet.contains(appPkg))
+					continue
+				val hit = if (fullUrl != null && hostWithPath != null) {
+					matchesCustomFull(fullUrl, host, hostWithPath, r)
+				} else {
+					!r.raw.isRoute && matchesCustomDomain(host, r)
+				}
+				if (hit) {
+					val pat = if (r.raw.isAllow) "@@${r.raw.pattern}" else r.raw.pattern
+					val src = if (r.raw.isAllow) "Custom Rule (Allowed • App)" else "Custom Rule (Blocked • App)"
+					consider(r.raw, MatchVerdict(!r.raw.isAllow, pat, src), ruleSpecificity(r.raw), isPerApp = true)
+				}
+			}
+		}
+
 		return best?.verdict
 	}
 
-	fun matchDns(rawHost: String): MatchVerdict {
+	fun matchDns(rawHost: String, appPkg: String = ""): MatchVerdict {
 		val host = normalizeHost(rawHost)
 		if (host.isEmpty())
 			return MatchVerdict.ALLOWED_DEFAULT
 
-		matchCustomBest(_customSnap, host, fullUrl = null, hostWithPath = null)?.let { return it }
+		matchCustomBest(_customSnap, host, fullUrl = null, hostWithPath = null, appPkg = appPkg)?.let { return it }
 
 		val ls = _listSnap
 		ls.allowExact[host]?.let { src ->
@@ -495,6 +523,7 @@ class RuleEngine(
 		isWebSocket: Boolean,
 		reqTypeMask: Int = 0,
 		isThirdParty: Boolean? = null,
+		appPkg: String = "",
 	): MatchVerdict {
 		val host = normalizeHost(rawHost)
 		if (host.isEmpty())
@@ -503,7 +532,7 @@ class RuleEngine(
 		val path = if (pathAndQuery.isEmpty()) "/" else if (pathAndQuery.startsWith('/')) pathAndQuery else "/$pathAndQuery"
 		val hostWithPath = "$host$path"
 
-		matchCustomBest(_customSnap, host, fullUrl = fullUrl, hostWithPath = hostWithPath)?.let { return it }
+		matchCustomBest(_customSnap, host, fullUrl = fullUrl, hostWithPath = hostWithPath, appPkg = appPkg)?.let { return it }
 
 		val ls = _listSnap
 		ls.allowExact[host]?.let { src ->
@@ -545,7 +574,7 @@ class RuleEngine(
 		return MatchVerdict.ALLOWED_DEFAULT
 	}
 
-	fun matchCustomOnly(target: String, isRoute: Boolean): MatchVerdict? {
+	fun matchCustomOnly(target: String, isRoute: Boolean, appPkg: String = ""): MatchVerdict? {
 		val cs = _customSnap
 		if (
 			cs.allowExactDomains.isEmpty() &&
@@ -553,7 +582,8 @@ class RuleEngine(
 			cs.blockExactDomains.isEmpty() &&
 			cs.blockZones.isEmpty() &&
 			cs.allowComplex.isEmpty() &&
-			cs.blockComplex.isEmpty()
+			cs.blockComplex.isEmpty() &&
+			cs.perAppRules.isEmpty()
 		) {
 			return null
 		}
@@ -574,18 +604,19 @@ class RuleEngine(
 			host = host,
 			fullUrl = if (hasPath) fullUrl else null,
 			hostWithPath = if (hasPath) hostWithPath else null,
+			appPkg = appPkg,
 		)
 	}
 
-	fun evaluateTargetLive(target: String, isRoute: Boolean): MatchVerdict {
+	fun evaluateTargetLive(target: String, isRoute: Boolean, appPkg: String = ""): MatchVerdict {
 		if (isRoute || target.contains('/')) {
 			val slash = target.indexOf('/')
 			val host = if (slash > 0) target.substring(0, slash) else target
 			val path = if (slash > 0) target.substring(slash) else "/"
-			return matchUrl("https://$target", host, path, isWebSocket = false, reqTypeMask = RES_ALL_MASK, isThirdParty = true)
+			return matchUrl("https://$target", host, path, isWebSocket = false, reqTypeMask = RES_ALL_MASK, isThirdParty = true, appPkg = appPkg)
 		}
 
-		return matchDns(target)
+		return matchDns(target, appPkg = appPkg)
 	}
 
 	private fun safeCacheFile(id: String, ext: String = "txt"): File? {
@@ -1179,6 +1210,7 @@ class RuleEngine(
 		val blockZones = HashMap<String, CustomRule>()
 		val allowComplex = ArrayList<CompiledCustomRule>()
 		val blockComplex = ArrayList<CompiledCustomRule>()
+		val perAppRules = ArrayList<CompiledCustomRule>()
 
 		fun putNewer(map: MutableMap<String, CustomRule>, key: String, rule: CustomRule) {
 			val prev = map[key]
@@ -1188,7 +1220,9 @@ class RuleEngine(
 
 		for (r in customRules) {
 			val compiled = compileCustomRule(r) ?: continue
-			if (!r.isRoute && r.matchMode == MODE_EXACT && !compiled.isSchemeIncluded) {
+			if (compiled.appSet.isNotEmpty()) {
+				perAppRules.add(compiled)
+			} else if (!r.isRoute && r.matchMode == MODE_EXACT && !compiled.isSchemeIncluded) {
 				if (r.isAllow)
 					putNewer(allowExact, compiled.normPattern, r)
 				else
@@ -1214,8 +1248,10 @@ class RuleEngine(
 		}
 
 		val domCnt = allowExact.size + allowZones.size + blockExact.size + blockZones.size +
-			allowComplex.count { !it.raw.isRoute } + blockComplex.count { !it.raw.isRoute }
-		val rtCnt = allowComplex.count { it.raw.isRoute } + blockComplex.count { it.raw.isRoute }
+			allowComplex.count { !it.raw.isRoute } + blockComplex.count { !it.raw.isRoute } +
+			perAppRules.count { !it.raw.isRoute }
+		val rtCnt = allowComplex.count { it.raw.isRoute } + blockComplex.count { it.raw.isRoute } +
+			perAppRules.count { it.raw.isRoute }
 
 		return CustomSnapshot(
 			allowExactDomains = allowExact,
@@ -1224,6 +1260,7 @@ class RuleEngine(
 			blockZones = blockZones,
 			allowComplex = allowComplex,
 			blockComplex = blockComplex,
+			perAppRules = perAppRules,
 			domainCount = domCnt,
 			routeCount = rtCnt,
 		)
@@ -1459,10 +1496,11 @@ class RuleEngine(
 			val rawPat = rule.pattern.trim()
 			if (rawPat.isEmpty())
 				return null
+			val apps = rule.targetAppSet()
 
 			if (rule.matchMode == MODE_REGEX) {
 				val rx = runCatching { Regex(rawPat, RegexOption.IGNORE_CASE) }.getOrNull() ?: return null
-				return CompiledCustomRule(rule, rawPat, true, rx)
+				return CompiledCustomRule(rule, rawPat, true, rx, apps)
 			}
 
 			val lower = rawPat.lowercase()
@@ -1482,7 +1520,7 @@ class RuleEngine(
 				lower
 			}
 
-			return CompiledCustomRule(rule, cleaned, hasScheme, null)
+			return CompiledCustomRule(rule, cleaned, hasScheme, null, apps)
 		}
 
 		fun testSingleCustomRule(rule: CustomRule, sampleInput: String): Boolean {

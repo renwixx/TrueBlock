@@ -854,6 +854,7 @@ private fun CustomRulesSubView(
 	val t = s.tools
 	val m = s.main
 	val rf by vm.ruleFilter.collectAsState()
+	val installedApps by vm.installedApps.collectAsState()
 	val pagedRules = vm.pagedCustomRules.collectAsLazyPagingItems()
 	val accent = MaterialTheme.colorScheme.primary
 
@@ -957,6 +958,7 @@ private fun CustomRulesSubView(
 						val rule = pagedRules[idx] ?: return@items
 						CustomRuleRow(
 							rule = rule,
+							resolveAppLabel = { pkg -> vm.appLabelFast(pkg) },
 							onEdit = { editingRule = rule },
 							onToggle = { vm.toggleCustomRuleEnabled(rule) },
 							onDelete = { vm.deleteCustomRule(rule.id) },
@@ -973,6 +975,8 @@ private fun CustomRulesSubView(
 			initialRule = null,
 			prefillPattern = if (rf.tabIndex == 3) "example.com/ad*" else "",
 			prefillIsAllow = rf.tabIndex == 2,
+			installedApps = installedApps,
+			resolveAppLabel = { pkg -> vm.appLabelFast(pkg) },
 			onDismiss = { isCreatingNew = false },
 			onSave = { r ->
 				vm.saveCustomRule(r)
@@ -984,6 +988,8 @@ private fun CustomRulesSubView(
 	editingRule?.let { existing ->
 		RuleEditorDialog(
 			initialRule = existing,
+			installedApps = installedApps,
+			resolveAppLabel = { pkg -> vm.appLabelFast(pkg) },
 			onDismiss = { editingRule = null },
 			onSave = { updated ->
 				vm.saveCustomRule(updated)
@@ -996,6 +1002,7 @@ private fun CustomRulesSubView(
 @Composable
 private fun CustomRuleRow(
 	rule: CustomRule,
+	resolveAppLabel: (String) -> String,
 	onEdit: () -> Unit,
 	onToggle: () -> Unit,
 	onDelete: () -> Unit,
@@ -1031,11 +1038,16 @@ private fun CustomRuleRow(
 				maxLines = 1,
 				overflow = TextOverflow.Ellipsis,
 			)
+			val targetApps = rule.targetAppSet()
 			val sub = buildString {
 				append(if (rule.isAllow) "${t.ruleAllowException.uppercase()} • " else "${t.ruleBlock.uppercase()} • ")
 				append(modeLabel)
 				if (rule.isRoute)
 					append(" • ").append(t.ruleRouteTag)
+				if (targetApps.isNotEmpty()) {
+					val appDesc = if (targetApps.size == 1) resolveAppLabel(targetApps.first()) else "${targetApps.size} ${t.ruleAppsUnit}"
+					append(" • ").append(appDesc)
+				}
 				if (rule.note.isNotBlank())
 					append(" • ").append(rule.note)
 			}

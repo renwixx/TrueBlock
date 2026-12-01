@@ -378,7 +378,7 @@ class MitmProxy(
 			return
 		}
 
-		val domainVerdict = _engine.matchDns(host)
+		val domainVerdict = _engine.matchDns(host, appPkg)
 		if (domainVerdict.isBlocked) {
 			_onBlockedHit()
 			_traffic.push(
@@ -533,7 +533,7 @@ class MitmProxy(
 					isWebSocket = isWs,
 				)
 				val isThirdParty = detectIsThirdParty(req, host)
-				val verdict = _engine.matchUrl(fullUrl, host, rawPathAndQuery, isWs, reqTypeMask, isThirdParty)
+				val verdict = _engine.matchUrl(fullUrl, host, rawPathAndQuery, isWs, reqTypeMask, isThirdParty, appPkg = appPkg)
 
 				var effectivePath = rawPathAndQuery
 				var sanitizedNote = ""

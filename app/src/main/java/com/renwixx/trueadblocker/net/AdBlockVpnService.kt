@@ -22,6 +22,7 @@ import androidx.core.app.NotificationCompat
 import com.renwixx.trueadblocker.BlockerApp
 import com.renwixx.trueadblocker.MainActivity
 import com.renwixx.trueadblocker.data.AppConfig
+import com.renwixx.trueadblocker.data.L3_MODE_AUTO
 import com.renwixx.trueadblocker.data.TrafficSample
 import com.renwixx.trueadblocker.ui.i18n.AppStrings
 import com.renwixx.trueadblocker.ui.i18n.ENGLISH_STRINGS
@@ -191,6 +192,15 @@ class AdBlockVpnService : VpnService() {
 
 	fun clearPinnedHosts() {
 		_proxy?.clearPinnedHosts()
+	}
+
+	fun refreshTunnelModeIfNeeded() {
+		_scope.launch {
+			_dnsCache.evictAll()
+			val cur = BlockerApp.instance.prefs.state.value
+			if (cur.isVpnDesired && cur.snoozeUntilMs <= System.currentTimeMillis())
+				startOrReloadTunnel()
+		}
 	}
 
 	private fun incrementSessionBlocked() {
@@ -541,7 +551,8 @@ class AdBlockVpnService : VpnService() {
 			0
 		}
 
-		val isFullL3 = cfg.shouldEnableFullL3Capture(_isOnWifi, _isOnMobile)
+		val isFullL3 = cfg.shouldEnableFullL3Capture(_isOnWifi, _isOnMobile) ||
+			(cfg.l3RoutingMode == L3_MODE_AUTO && app.engine.hasPerAppCustomRules())
 		val isEffectiveBlockIpv6 = cfg.isBlockIpv6 || isFullL3
 		val rawClientIp = cfg.vpnClientIp.trim().ifEmpty { DEFAULT_VPN_CLIENT_IP }
 		val rawDnsIp = cfg.vpnDnsIp.trim().ifEmpty { DEFAULT_VPN_DNS_IP }
@@ -754,7 +765,7 @@ class AdBlockVpnService : VpnService() {
 			return DnsWire.buildBlockedDnsReply(rawQuery, parsed, liveCfg.blockedDnsMode)
 		}
 
-		val verdict = app.engine.matchDns(qHost)
+		val verdict = app.engine.matchDns(qHost, ownerPkg)
 		if (verdict.isBlocked) {
 			incrementSessionBlocked()
 			app.traffic.push(
@@ -771,7 +782,9 @@ class AdBlockVpnService : VpnService() {
 			return DnsWire.buildBlockedDnsReply(rawQuery, parsed, liveCfg.blockedDnsMode)
 		}
 
-		val isBlockAaaa = liveCfg.isBlockIpv6 || liveCfg.shouldEnableFullL3Capture(_isOnWifi, _isOnMobile)
+		val isBlockAaaa = liveCfg.isBlockIpv6 ||
+			liveCfg.shouldEnableFullL3Capture(_isOnWifi, _isOnMobile) ||
+			(liveCfg.l3RoutingMode == L3_MODE_AUTO && app.engine.hasPerAppCustomRules())
 		if (
 			(isBlockAaaa && parsed.qtype == DnsWire.TYPE_AAAA) ||
 			(
@@ -866,7 +879,7 @@ class AdBlockVpnService : VpnService() {
 			return upstreamBytes
 
 		val qHost = parsed.qname
-		val verdict = app.engine.matchDns(qHost)
+		val verdict = app.engine.matchDns(qHost, ownerPkg)
 		val inspection = DnsWire.inspectDnsAnswer(
 			dns = upstreamBytes,
 			queryHost = qHost,
@@ -879,7 +892,7 @@ class AdBlockVpnService : VpnService() {
 		if (liveCfg.isCnameUncloaking && !isExplicitlyAllowed && inspection.cnameChain.isNotEmpty()) {
 			var cnameHit: Pair<String, String>? = null
 			for (alias in inspection.cnameChain) {
-				val cv = app.engine.matchDns(alias)
+				val cv = app.engine.matchDns(alias, ownerPkg)
 				if (cv.isBlocked) {
 					cnameHit = alias to cv.summaryText()
 					break

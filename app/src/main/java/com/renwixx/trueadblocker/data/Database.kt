@@ -102,7 +102,7 @@ data class RawLog(
 @Entity(
 	tableName = "custom_rules",
 	indices = [
-		Index(value = ["pattern", "matchMode", "isAllow"], unique = true),
+		Index(value = ["pattern", "matchMode", "isAllow", "appPackages"], unique = true),
 		Index(value = ["isAllow", "isRoute"]),
 	],
 )
@@ -115,7 +115,28 @@ data class CustomRule(
 	val isEnabled: Boolean = true,
 	val note: String = "",
 	val createdAt: Long = System.currentTimeMillis(),
-)
+	val appPackages: String = "",
+) {
+	fun targetAppSet(): Set<String> {
+		if (appPackages.isBlank())
+			return emptySet()
+		return appPackages.split(',')
+			.map { it.trim() }
+			.filter { it.isNotEmpty() }
+			.toSet()
+	}
+
+	companion object {
+		fun encodeAppPackages(pkgs: Collection<String>): String {
+			return pkgs.asSequence()
+				.map { it.trim() }
+				.filter { it.isNotEmpty() && it != "System DNS" }
+				.distinct()
+				.sorted()
+				.joinToString(",")
+		}
+	}
+}
 
 @Entity(tableName = "blocklist_sources")
 data class BlocklistSource(
@@ -1019,6 +1040,9 @@ interface RuleDao {
 	@Query("DELETE FROM custom_rules WHERE id = :id")
 	suspend fun deleteById(id: Long)
 
+	@Query("DELETE FROM custom_rules WHERE pattern = :pattern AND isAllow = :isAllow AND appPackages = :appPackages")
+	suspend fun deleteByPatternAndApps(pattern: String, isAllow: Boolean, appPackages: String = "")
+
 	@Query("DELETE FROM custom_rules WHERE pattern = :pattern AND isAllow = :isAllow")
 	suspend fun deleteByPattern(pattern: String, isAllow: Boolean)
 
@@ -1255,6 +1279,37 @@ private val MIGRATION_6_7 = object : Migration(6, 7) {
 	}
 }
 
+private val MIGRATION_7_8 = object : Migration(7, 8) {
+	override fun migrate(db: SupportSQLiteDatabase) {
+		db.execSQL(
+			"""
+			CREATE TABLE IF NOT EXISTS `custom_rules_new` (
+				`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+				`pattern` TEXT NOT NULL,
+				`matchMode` INTEGER NOT NULL,
+				`isAllow` INTEGER NOT NULL,
+				`isRoute` INTEGER NOT NULL,
+				`isEnabled` INTEGER NOT NULL,
+				`note` TEXT NOT NULL,
+				`createdAt` INTEGER NOT NULL,
+				`appPackages` TEXT NOT NULL DEFAULT ''
+			)
+			""".trimIndent()
+		)
+		db.execSQL(
+			"""
+			INSERT INTO `custom_rules_new` (`id`, `pattern`, `matchMode`, `isAllow`, `isRoute`, `isEnabled`, `note`, `createdAt`, `appPackages`)
+			SELECT `id`, `pattern`, `matchMode`, `isAllow`, `isRoute`, `isEnabled`, `note`, `createdAt`, ''
+			FROM `custom_rules`
+			""".trimIndent()
+		)
+		db.execSQL("DROP TABLE `custom_rules`")
+		db.execSQL("ALTER TABLE `custom_rules_new` RENAME TO `custom_rules`")
+		db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_custom_rules_pattern_matchMode_isAllow_appPackages` ON `custom_rules` (`pattern`, `matchMode`, `isAllow`, `appPackages`)")
+		db.execSQL("CREATE INDEX IF NOT EXISTS `index_custom_rules_isAllow_isRoute` ON `custom_rules` (`isAllow`, `isRoute`)")
+	}
+}
+
 @Database(
 	entities = [
 		AggregatedLog::class,
@@ -1268,7 +1323,7 @@ private val MIGRATION_6_7 = object : Migration(6, 7) {
 		DailyAppBucket::class,
 		AppTrafficStatEntity::class,
 	],
-	version = 7,
+	version = 8,
 	exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1290,7 +1345,7 @@ abstract class AppDatabase : RoomDatabase() {
 					AppDatabase::class.java,
 					"true_adblocker.db",
 				)
-					.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+					.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
 					.setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
 					.fallbackToDestructiveMigrationOnDowngrade()
 					.build()

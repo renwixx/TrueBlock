@@ -696,6 +696,8 @@ class AppPrefs(ctx: Context) {
 						put("isRoute", r.isRoute)
 						put("isEnabled", r.isEnabled)
 						put("note", r.note)
+						if (r.appPackages.isNotEmpty())
+							put("appPackages", r.appPackages)
 					}
 				)
 			}
@@ -906,6 +908,7 @@ class AppPrefs(ctx: Context) {
 							isRoute = o.optBoolean("isRoute", o.getString("pattern").contains('/')),
 							isEnabled = o.optBoolean("isEnabled", true),
 							note = o.optString("note", ""),
+							appPackages = o.optString("appPackages", ""),
 						)
 					)
 				}

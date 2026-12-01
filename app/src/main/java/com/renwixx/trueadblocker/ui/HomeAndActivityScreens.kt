@@ -680,7 +680,7 @@ fun ActivityScreen(vm: MainViewModel) {
 	var isTypeFilterDialogOpen by remember { mutableStateOf(false) }
 	var selectedEntry by remember { mutableStateOf<InspectedEntry?>(null) }
 	var inspectedModEntry by remember { mutableStateOf<InspectedEntry?>(null) }
-	var ruleEditorTarget by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+	var ruleEditorTarget by remember { mutableStateOf<Triple<String, Boolean, Set<String>>?>(null) }
 
 	val isShowingRawList = filter.viewMode == ACTIVITY_MODE_LIVE_RAW ||
 		(filter.viewMode == ACTIVITY_MODE_HTTPS_URLS && filter.isHttpsLiveStream)
@@ -953,8 +953,8 @@ fun ActivityScreen(vm: MainViewModel) {
 							) { idx ->
 								val item = rawItems[idx] ?: return@items
 								val isRouteItem = item.target.indexOf('/') >= 0
-								val customOverride = remember(item.target, isRouteItem, rulesRev) {
-									vm.matchCustomFast(item.target, isRouteItem)
+								val customOverride = remember(item.target, isRouteItem, item.appPkg, rulesRev) {
+									vm.matchCustomFast(item.target, isRouteItem, item.appPkg)
 								}
 								val appLabel = remember(item.appPkg, labelRev) { vm.appLabelFast(item.appPkg) }
 								val displayText = if (filter.viewMode == ACTIVITY_MODE_HTTPS_URLS && filter.isShortenUrls) {
@@ -1032,8 +1032,8 @@ fun ActivityScreen(vm: MainViewModel) {
 								contentType = { "agg_row" },
 							) { idx ->
 								val item = aggItems[idx] ?: return@items
-								val customOverride = remember(item.target, item.isRoute, rulesRev) {
-									vm.matchCustomFast(item.target, item.isRoute)
+								val customOverride = remember(item.target, item.isRoute, item.lastApp, rulesRev) {
+									vm.matchCustomFast(item.target, item.isRoute, item.lastApp)
 								}
 								val appLabel = remember(item.lastApp, labelRev) { vm.appLabelFast(item.lastApp) }
 								val displayText = if (filter.viewMode == ACTIVITY_MODE_HTTPS_URLS && filter.isShortenUrls) {
@@ -1123,7 +1123,13 @@ fun ActivityScreen(vm: MainViewModel) {
 				onOpenCustomEditor = { isAllowRule ->
 					val prefill = entry.target
 					selectedEntry = null
-					ruleEditorTarget = prefill to isAllowRule
+					ruleEditorTarget = Triple(prefill, isAllowRule, emptySet())
+				},
+				onOpenPerAppBlock = {
+					val prefill = entry.target
+					val prefillApps = if (entry.appPkg.isNotEmpty() && entry.appPkg != "System DNS") setOf(entry.appPkg) else emptySet()
+					selectedEntry = null
+					ruleEditorTarget = Triple(prefill, false, prefillApps)
 				},
 				onOpenElementInspector = {
 					val targetEntry = entry
@@ -1148,11 +1154,14 @@ fun ActivityScreen(vm: MainViewModel) {
 	}
 	}
 
-	ruleEditorTarget?.let { (prefill, isAllowPrefill) ->
+	ruleEditorTarget?.let { (prefill, isAllowPrefill, prefillApps) ->
 		RuleEditorDialog(
 			initialRule = null,
 			prefillPattern = prefill,
 			prefillIsAllow = isAllowPrefill,
+			prefillAppPackages = prefillApps,
+			installedApps = installedApps,
+			resolveAppLabel = { pkg -> vm.appLabelFast(pkg) },
 			onDismiss = { ruleEditorTarget = null },
 			onSave = { rule: CustomRule ->
 				vm.saveCustomRule(rule)
@@ -1610,14 +1619,15 @@ private fun ActivityDetailSheet(
 	onQuickBlock: () -> Unit,
 	onQuickAllow: () -> Unit,
 	onOpenCustomEditor: (Boolean) -> Unit,
+	onOpenPerAppBlock: () -> Unit,
 	onOpenElementInspector: () -> Unit,
 	onCopy: () -> Unit,
 ) {
 	val s = tr()
 	val m = s.main
 	val accent = MaterialTheme.colorScheme.primary
-	val liveVerdict = remember(entry.target, entry.isRoute, rulesRev) {
-		vm.evaluateLive(entry.target, entry.isRoute)
+	val liveVerdict = remember(entry.target, entry.isRoute, entry.appPkg, rulesRev) {
+		vm.evaluateLive(entry.target, entry.isRoute, entry.appPkg)
 	}
 	val isNowBlocked = liveVerdict.isBlocked || (liveVerdict.matchedRule.isEmpty() && entry.isBlocked)
 	val isCustomNow = liveVerdict.ruleSource.startsWith("Custom Rule")
@@ -1708,6 +1718,12 @@ private fun ActivityDetailSheet(
 			tint = ShieldRed,
 			label = if (isNowBlocked && isCustomNow) m.detailAddedBlocked else m.detailAddBlocked,
 			onClick = onQuickBlock,
+		)
+		ActionRowItem(
+			icon = Icons.Default.Apps,
+			tint = ShieldRed,
+			label = m.detailBlockForApps,
+			onClick = onOpenPerAppBlock,
 		)
 		ActionRowItem(
 			icon = Icons.Default.Shield,

@@ -463,4 +463,91 @@ class CosmeticInspectorAndModifiedTrafficTest {
 		assertEquals("com.noisy.app", storms[0].appPkg)
 		assertEquals(40L, storms[0].blockedLastHour)
 	}
+
+	@Test
+	fun perAppCustomRulesBlockOnlySelectedAppsAndSurviveBackupRoundTrip() = runBlocking {
+		val engine = RuleEngine(ctx, db)
+		val baseTs = 1_750_000_000_000L
+
+		// Block yandex.com only for com.pinned.app and com.other.app
+		val encoded = CustomRule.encodeAppPackages(setOf("com.other.app", "com.pinned.app"))
+		assertEquals("com.other.app,com.pinned.app", encoded)
+
+		db.ruleDao().upsert(
+			CustomRule(
+				pattern = "yandex.com",
+				matchMode = MODE_EXACT,
+				isAllow = false,
+				isRoute = false,
+				appPackages = encoded,
+				createdAt = baseTs,
+			)
+		)
+		db.ruleDao().upsert(
+			CustomRule(
+				pattern = "*.ads-net.test",
+				matchMode = MODE_WILDCARD,
+				isAllow = false,
+				isRoute = false,
+				appPackages = encoded,
+				createdAt = baseTs + 10L,
+			)
+		)
+		engine.reloadCustomRulesOnly()
+
+		assertTrue(engine.hasPerAppCustomRules())
+		// Blocked for targeted apps (exact DNS, wildcard subdomain, URL, customOnly)
+		assertTrue(engine.matchDns("yandex.com", "com.pinned.app").isBlocked)
+		assertFalse(engine.matchDns("sub.yandex.com", "com.pinned.app").isBlocked)
+		assertTrue(engine.matchDns("cdn.ads-net.test", "com.other.app").isBlocked)
+		assertTrue(engine.matchUrl("https://yandex.com/ads/1", "yandex.com", "/ads/1", false, appPkg = "com.pinned.app").isBlocked)
+		assertTrue(engine.matchCustomOnly("yandex.com", false, "com.pinned.app")?.isBlocked == true)
+
+		// Allowed for all other apps and untagged queries
+		assertFalse(engine.matchDns("yandex.com", "com.android.chrome").isBlocked)
+		assertFalse(engine.matchDns("cdn.ads-net.test", "com.android.chrome").isBlocked)
+		assertFalse(engine.matchDns("yandex.com", "").isBlocked)
+		assertFalse(engine.matchUrl("https://yandex.com/search?q=1", "yandex.com", "/search?q=1", false, appPkg = "com.android.chrome").isBlocked)
+		assertEquals(null, engine.matchCustomOnly("yandex.com", false, "com.android.chrome"))
+
+		// Per-app allow rule overrides global block for that app only
+		db.ruleDao().upsert(
+			CustomRule(
+				pattern = "global-blocked.test",
+				matchMode = MODE_EXACT,
+				isAllow = false,
+				isRoute = false,
+				appPackages = "",
+				createdAt = baseTs + 100L,
+			)
+		)
+		db.ruleDao().upsert(
+			CustomRule(
+				pattern = "global-blocked.test",
+				matchMode = MODE_EXACT,
+				isAllow = true,
+				isRoute = false,
+				appPackages = "com.vip.app",
+				createdAt = baseTs + 200L,
+			)
+		)
+		engine.reloadCustomRulesOnly()
+		assertFalse(engine.matchDns("global-blocked.test", "com.vip.app").isBlocked)
+		assertTrue(engine.matchDns("global-blocked.test", "com.android.chrome").isBlocked)
+
+		// Backup JSON round-trip preserves appPackages
+		val prefs = AppPrefs(ctx)
+		val json = prefs.exportJson(db)
+		for (r in db.ruleDao().getAll())
+			db.ruleDao().deleteById(r.id)
+		engine.reloadCustomRulesOnly()
+		assertFalse(engine.hasPerAppCustomRules())
+
+		prefs.importJson(json, db)
+		engine.reloadCustomRulesOnly()
+		assertTrue(engine.hasPerAppCustomRules())
+		assertTrue(engine.matchDns("yandex.com", "com.pinned.app").isBlocked)
+		assertFalse(engine.matchDns("yandex.com", "com.android.chrome").isBlocked)
+		assertFalse(engine.matchDns("global-blocked.test", "com.vip.app").isBlocked)
+	}
 }
