@@ -410,6 +410,15 @@ class MainActivity : ComponentActivity() {
 										}
 										navigateTo(1)
 									},
+									onOpenDomainActivity = { domain ->
+										vm.updateActivityFilter {
+											it.copy(
+												query = domain,
+												selectedHttpsDomain = "",
+											)
+										}
+										navigateTo(1)
+									},
 								)
 								3 -> AdvancedScreen(
 									vm = vm,

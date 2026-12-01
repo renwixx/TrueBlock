@@ -202,6 +202,28 @@ data class AppTrafficRow(
 )
 
 @Immutable
+data class DomainStatRow(
+	val host: String,
+	val totalHits: Long,
+	val blockedHits: Long,
+	val allowedHits: Long,
+	val lastApp: String,
+	val lastRule: String,
+)
+
+@Immutable
+data class RuleSourceStatRow(
+	val ruleSource: String,
+	val blockedHits: Long,
+	val uniqueTargets: Int,
+)
+
+data class PeriodTotals(
+	val blockedCount: Long,
+	val allowedCount: Long,
+)
+
+@Immutable
 data class HttpsDomainGroup(
 	val host: String,
 	val routeCount: Int,
@@ -575,11 +597,105 @@ interface TrafficDao {
 			(SELECT COUNT(*) FROM traffic_agg a WHERE a.lastApp = s.appPkg) AS uniqueDomains
 		FROM app_traffic_stats s
 		WHERE s.appPkg != '' AND s.appPkg != 'System DNS'
-		ORDER BY s.totalHits DESC
+		ORDER BY s.blockedHits DESC, s.totalHits DESC
 		LIMIT :limit
 		"""
 	)
-	suspend fun getTopAppsBreakdown(limit: Int = 30): List<AppTrafficRow>
+	suspend fun getTopAppsBreakdown(limit: Int = 60): List<AppTrafficRow>
+
+	@Query(
+		"""
+		SELECT
+			h.appPkg AS appPkg,
+			SUM(h.blockedCount + h.allowedCount) AS totalHits,
+			SUM(h.blockedCount) AS blockedHits,
+			(SELECT COUNT(*) FROM traffic_agg a WHERE a.lastApp = h.appPkg AND a.lastSeen >= :sinceTs) AS uniqueDomains
+		FROM app_hourly_traffic_stats h
+		WHERE h.appPkg != '' AND h.appPkg != 'System DNS' AND h.hourEpoch >= (:sinceTs / 3600000)
+		GROUP BY h.appPkg
+		ORDER BY SUM(h.blockedCount) DESC, SUM(h.blockedCount + h.allowedCount) DESC
+		LIMIT :limit
+		"""
+	)
+	suspend fun getTopAppsBreakdownSince(sinceTs: Long, limit: Int = 60): List<AppTrafficRow>
+
+	@Query(
+		"""
+		SELECT
+			COALESCE(SUM(blockedCount), 0) AS blockedCount,
+			COALESCE(SUM(allowedCount), 0) AS allowedCount
+		FROM hourly_traffic_stats
+		WHERE hourEpoch >= (:sinceTs / 3600000)
+		"""
+	)
+	suspend fun getPeriodTotals(sinceTs: Long): PeriodTotals
+
+	@Query(
+		"""
+		SELECT
+			COALESCE(SUM(blockedCount), 0) AS blockedCount,
+			COALESCE(SUM(allowedCount), 0) AS allowedCount
+		FROM app_hourly_traffic_stats
+		WHERE appPkg = :appPkg AND hourEpoch >= (:sinceTs / 3600000)
+		"""
+	)
+	suspend fun getPeriodTotalsForApp(appPkg: String, sinceTs: Long): PeriodTotals
+
+	@Query(
+		"""
+		SELECT
+			CASE WHEN host != '' THEN host ELSE target END AS host,
+			SUM(hitCount) AS totalHits,
+			SUM(blockedHits) AS blockedHits,
+			SUM(allowedHits) AS allowedHits,
+			MAX(lastApp) AS lastApp,
+			MAX(lastRule) AS lastRule
+		FROM traffic_agg
+		WHERE (:appPkg = '' OR lastApp = :appPkg)
+		AND (:sinceTs = 0 OR lastSeen >= :sinceTs)
+		AND (
+			:statusFilter = -1
+			OR (:statusFilter = 1 AND blockedHits > 0)
+			OR (:statusFilter = 0 AND allowedHits > 0)
+		)
+		GROUP BY CASE WHEN host != '' THEN host ELSE target END
+		ORDER BY
+			CASE
+				WHEN :statusFilter = 1 THEN SUM(blockedHits)
+				WHEN :statusFilter = 0 THEN SUM(allowedHits)
+				ELSE SUM(hitCount)
+			END DESC
+		LIMIT :limit
+		"""
+	)
+	suspend fun getTopDomainsBreakdown(
+		appPkg: String = "",
+		sinceTs: Long = 0L,
+		statusFilter: Int = 1,
+		limit: Int = 20,
+	): List<DomainStatRow>
+
+	@Query(
+		"""
+		SELECT
+			lastRule AS ruleSource,
+			SUM(blockedHits) AS blockedHits,
+			COUNT(*) AS uniqueTargets
+		FROM traffic_agg
+		WHERE blockedHits > 0
+		AND lastRule != ''
+		AND (:appPkg = '' OR lastApp = :appPkg)
+		AND (:sinceTs = 0 OR lastSeen >= :sinceTs)
+		GROUP BY lastRule
+		ORDER BY SUM(blockedHits) DESC
+		LIMIT :limit
+		"""
+	)
+	suspend fun getTopRuleSourcesRaw(
+		appPkg: String = "",
+		sinceTs: Long = 0L,
+		limit: Int = 50,
+	): List<RuleSourceStatRow>
 
 	@Query("DELETE FROM traffic_agg")
 	suspend fun clearAgg()

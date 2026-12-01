@@ -332,4 +332,72 @@ class CosmeticInspectorAndModifiedTrafficTest {
 		assertEquals("pravda.com.ua", rootDomainForCosmetic("m.pravda.com.ua"))
 		assertEquals("192.168.1.1", rootDomainForCosmetic("192.168.1.1"))
 	}
+
+	@Test
+	fun analyticsGlobalBreakdownQueriesFilterByPeriodAppStatusAndRuleSources() = runBlocking {
+		val now = System.currentTimeMillis()
+		val curHour = now / 3_600_000L
+		val dao = db.trafficDao()
+
+		dao.upsertHourlyBucket(curHour, blockedDelta = 110L, allowedDelta = 40L)
+		dao.upsertAppHourlyBucket("com.zhiliaoapp.musically", curHour, blockedDelta = 100L, allowedDelta = 10L)
+		dao.upsertAppHourlyBucket("org.telegram.messenger", curHour, blockedDelta = 10L, allowedDelta = 30L)
+		dao.upsertAppStat("com.zhiliaoapp.musically", totalDelta = 110L, blockedDelta = 100L, lastSeen = now)
+		dao.upsertAppStat("org.telegram.messenger", totalDelta = 40L, blockedDelta = 10L, lastSeen = now)
+
+		dao.upsertAgg(
+			target = "log.tiktokv.com",
+			isBlocked = true,
+			isRoute = false,
+			delta = 100L,
+			blockedDelta = 100L,
+			allowedDelta = 0L,
+			cnameDelta = 0L,
+			firstSeen = now,
+			lastSeen = now,
+			lastApp = "com.zhiliaoapp.musically",
+			lastRule = "HaGeZi Multi PRO • ||log.tiktokv.com^",
+			host = "log.tiktokv.com",
+			contentType = "",
+			fileExt = "",
+		)
+		dao.upsertAgg(
+			target = "api.telegram.org",
+			isBlocked = false,
+			isRoute = false,
+			delta = 30L,
+			blockedDelta = 0L,
+			allowedDelta = 30L,
+			cnameDelta = 0L,
+			firstSeen = now,
+			lastSeen = now,
+			lastApp = "org.telegram.messenger",
+			lastRule = "",
+			host = "api.telegram.org",
+			contentType = "",
+			fileExt = "",
+		)
+
+		val since24h = now - 24L * 3_600_000L
+		val periodTotals = dao.getPeriodTotals(since24h)
+		assertEquals(110L, periodTotals.blockedCount)
+		assertEquals(40L, periodTotals.allowedCount)
+
+		val tiktokTotals = dao.getPeriodTotalsForApp("com.zhiliaoapp.musically", since24h)
+		assertEquals(100L, tiktokTotals.blockedCount)
+		assertEquals(10L, tiktokTotals.allowedCount)
+
+		val topApps24h = dao.getTopAppsBreakdownSince(since24h, 10)
+		assertEquals(2, topApps24h.size)
+		assertEquals("com.zhiliaoapp.musically", topApps24h[0].appPkg)
+		assertEquals(100L, topApps24h[0].blockedHits)
+
+		val blockedDomains = dao.getTopDomainsBreakdown(appPkg = "com.zhiliaoapp.musically", sinceTs = since24h, statusFilter = 1, limit = 10)
+		assertEquals(1, blockedDomains.size)
+		assertEquals("log.tiktokv.com", blockedDomains[0].host)
+
+		val ruleSources = dao.getTopRuleSourcesRaw(appPkg = "", sinceTs = since24h, limit = 10)
+		assertEquals(1, ruleSources.size)
+		assertEquals(100L, ruleSources[0].blockedHits)
+	}
 }

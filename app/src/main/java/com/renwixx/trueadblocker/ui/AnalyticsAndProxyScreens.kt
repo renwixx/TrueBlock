@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -87,7 +88,9 @@ import com.renwixx.trueadblocker.data.L3_MODE_AUTO
 import com.renwixx.trueadblocker.data.L3_MODE_OFF
 import com.renwixx.trueadblocker.data.ProxyProfile
 import com.renwixx.trueadblocker.net.CertAuthority
+import com.renwixx.trueadblocker.ui.i18n.TranslationManager
 import com.renwixx.trueadblocker.ui.i18n.tr
+import com.renwixx.trueadblocker.ui.theme.ShieldAmber
 import com.renwixx.trueadblocker.ui.theme.ShieldGreen
 import com.renwixx.trueadblocker.ui.theme.ShieldRed
 import kotlinx.coroutines.delay
@@ -111,6 +114,7 @@ internal fun formatChartHourRange(hourEpoch: Long, tz: TimeZone = TimeZone.getDe
 fun AnalyticsScreen(
 	vm: MainViewModel,
 	onOpenAppActivity: (String) -> Unit = {},
+	onOpenDomainActivity: (String) -> Unit = {},
 ) {
 	val s = tr()
 	val t = s.tools
@@ -121,15 +125,19 @@ fun AnalyticsScreen(
 	val totalParams by vm.totalTrackerParamsRemoved.collectAsState()
 	val topParams by vm.topTrackerParams.collectAsState()
 	val hourly by vm.hourlyBuckets.collectAsState()
-	val chartAppFilter by vm.analyticsAppFilter.collectAsState()
+	val aFilter by vm.analyticsFilter.collectAsState()
+	val scopeSummary by vm.analyticsScopeSummary.collectAsState()
 	val loggedApps by vm.loggedApps.collectAsState()
 	val topApps by vm.topAppsBreakdown.collectAsState()
+	val topDomains by vm.topDomainsBreakdown.collectAsState()
+	val topRuleSources by vm.topRuleSources.collectAsState()
 	val cfg by vm.config.collectAsState()
 	val labelRev by vm.labelRevision.collectAsState()
 	val accent = MaterialTheme.colorScheme.primary
 
 	var isParamEditorOpen by remember { mutableStateOf(false) }
 	var isChartAppPickerOpen by remember { mutableStateOf(false) }
+	var appSearchQuery by remember { mutableStateOf("") }
 	var isInitialLoaded by remember { mutableStateOf(false) }
 
 	LaunchedEffect(totalReq) {
@@ -142,10 +150,42 @@ fun AnalyticsScreen(
 		}
 	}
 
-	val blockRatio = if (totalReq > 0L) (totalBlocked.toDouble() * 100.0 / totalReq.toDouble()) else 0.0
+	val dispReq = if (aFilter.periodHours == ANALYTICS_PERIOD_ALL && aFilter.appPkg.isEmpty()) totalReq else scopeSummary.totalRequests
+	val dispBlocked = if (aFilter.periodHours == ANALYTICS_PERIOD_ALL && aFilter.appPkg.isEmpty()) totalBlocked else scopeSummary.totalBlocked
+	val dispAllowed = (dispReq - dispBlocked).coerceAtLeast(0L)
+	val globalBlockedForShare = if (aFilter.periodHours == ANALYTICS_PERIOD_ALL) {
+		totalBlocked.coerceAtLeast(1L)
+	} else {
+		scopeSummary.globalTotalBlocked.coerceAtLeast(1L)
+	}
+	val blockRatio = if (dispReq > 0L) (dispBlocked.toDouble() * 100.0 / dispReq.toDouble()) else 0.0
 	val fmt = remember { NumberFormat.getIntegerInstance(Locale.US) }
-	val chartFilterLabel = remember(chartAppFilter, labelRev, m.allApps) {
-		if (chartAppFilter.isEmpty()) m.allApps else vm.appLabelFast(chartAppFilter)
+	val chartFilterLabel = remember(aFilter.appPkg, labelRev, m.allApps) {
+		if (aFilter.appPkg.isEmpty()) m.allApps else vm.appLabelFast(aFilter.appPkg)
+	}
+
+	val sortedTopApps = remember(topApps, aFilter.appSortMode, appSearchQuery, labelRev) {
+		val q = appSearchQuery.trim().lowercase()
+		val filtered = if (q.isEmpty()) {
+			topApps
+		} else {
+			topApps.filter { row ->
+				row.appPkg.lowercase().contains(q) || vm.appLabelFast(row.appPkg).lowercase().contains(q)
+			}
+		}
+		when (aFilter.appSortMode) {
+			ANALYTICS_SORT_RATE -> filtered.sortedWith(
+				compareByDescending<com.renwixx.trueadblocker.data.AppTrafficRow> { it.totalHits >= 10L }
+					.thenByDescending { if (it.totalHits > 0L) it.blockedHits.toDouble() / it.totalHits.toDouble() else 0.0 }
+					.thenByDescending { it.blockedHits }
+			)
+			ANALYTICS_SORT_TOTAL -> filtered.sortedByDescending { it.totalHits }
+			ANALYTICS_SORT_ALLOWED -> filtered.sortedByDescending { (it.totalHits - it.blockedHits).coerceAtLeast(0L) }
+			else -> filtered.sortedWith(
+				compareByDescending<com.renwixx.trueadblocker.data.AppTrafficRow> { it.blockedHits }
+					.thenByDescending { it.totalHits }
+			)
+		}
 	}
 
 	Column(modifier = Modifier.fillMaxSize()) {
@@ -155,25 +195,109 @@ fun AnalyticsScreen(
 			}
 		}
 
+		// Global Analytics Filter Bar (Period + App Scope)
+		Row(
+			horizontalArrangement = Arrangement.spacedBy(8.dp),
+			verticalAlignment = Alignment.CenterVertically,
+			modifier = Modifier
+				.fillMaxWidth()
+				.horizontalScroll(rememberScrollState())
+				.padding(horizontal = 16.dp, vertical = 4.dp),
+		) {
+			FilterChip(
+				selected = aFilter.periodHours == ANALYTICS_PERIOD_ALL,
+				onClick = { vm.updateAnalyticsFilter { it.copy(periodHours = ANALYTICS_PERIOD_ALL) } },
+				label = { Text(t.periodAll, fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
+			)
+			FilterChip(
+				selected = aFilter.periodHours == ANALYTICS_PERIOD_24H,
+				onClick = { vm.updateAnalyticsFilter { it.copy(periodHours = ANALYTICS_PERIOD_24H) } },
+				label = { Text("24${m.hrShort}", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
+			)
+			FilterChip(
+				selected = aFilter.periodHours == ANALYTICS_PERIOD_72H,
+				onClick = { vm.updateAnalyticsFilter { it.copy(periodHours = ANALYTICS_PERIOD_72H) } },
+				label = { Text("72${m.hrShort}", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
+			)
+			FilterChip(
+				selected = aFilter.appPkg.isNotEmpty(),
+				onClick = { isChartAppPickerOpen = true },
+				leadingIcon = {
+					Icon(Icons.Default.FilterList, contentDescription = null, modifier = Modifier.size(14.dp))
+				},
+				label = {
+					Text(
+						text = chartFilterLabel,
+						fontSize = 11.5.sp,
+						maxLines = 1,
+						softWrap = false,
+						overflow = TextOverflow.Ellipsis,
+						modifier = Modifier.widthIn(max = 140.dp),
+					)
+				},
+			)
+			if (aFilter.appPkg.isNotEmpty()) {
+				FilterChip(
+					selected = false,
+					onClick = { vm.setAnalyticsAppFilter("") },
+					label = { Text("✕", fontSize = 11.5.sp) },
+				)
+			}
+		}
+
 		Column(
 			modifier = Modifier
 				.fillMaxSize()
 				.verticalScroll(rememberScrollState())
 				.padding(horizontal = 16.dp, vertical = 4.dp),
 		) {
+		if (aFilter.appPkg.isNotEmpty()) {
+			val shareOfBlocks = if (scopeSummary.globalTotalBlocked > 0L) {
+				(dispBlocked.toDouble() * 100.0 / scopeSummary.globalTotalBlocked.toDouble()).coerceIn(0.0, 100.0)
+			} else {
+				0.0
+			}
+			Row(
+				verticalAlignment = Alignment.CenterVertically,
+				modifier = Modifier
+					.fillMaxWidth()
+					.clip(RoundedCornerShape(12.dp))
+					.background(ShieldAmber.copy(alpha = 0.12f))
+					.border(1.dp, ShieldAmber.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+					.padding(horizontal = 12.dp, vertical = 8.dp),
+			) {
+				Column(modifier = Modifier.weight(1f)) {
+					Text(
+						text = "$chartFilterLabel • %.1f%% ${t.shareOfAllBlocks}".format(Locale.US, shareOfBlocks),
+						fontWeight = FontWeight.SemiBold,
+						fontSize = 12.5.sp,
+						color = ShieldAmber,
+					)
+					Text(
+						text = "${fmt.format(dispBlocked)} / ${fmt.format(scopeSummary.globalTotalBlocked)} ${t.blockedLabel}",
+						fontSize = 11.sp,
+						color = MaterialTheme.colorScheme.onSurfaceVariant,
+					)
+				}
+				TextButton(onClick = { onOpenAppActivity(aFilter.appPkg) }) {
+					Text(m.navActivity, fontSize = 11.5.sp)
+				}
+			}
+			Spacer(Modifier.height(10.dp))
+		}
 
 		Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
 			KpiStatCard(
 				title = t.kpiBlockRatio,
 				value = "%.1f%%".format(Locale.US, blockRatio),
-				subtitle = "${fmt.format(totalBlocked)} / ${fmt.format(totalReq)}",
+				subtitle = "${fmt.format(dispBlocked)} / ${fmt.format(dispReq)}",
 				valueColor = ShieldRed,
 				modifier = Modifier.weight(1f),
 			)
 			KpiStatCard(
 				title = t.kpiTotalRequests,
-				value = fmt.format(totalReq),
-				subtitle = "${fmt.format((totalReq - totalBlocked).coerceAtLeast(0L))} ${t.kpiAllowed}",
+				value = fmt.format(dispReq),
+				subtitle = "${fmt.format(dispAllowed)} ${t.kpiAllowed}",
 				valueColor = accent,
 				modifier = Modifier.weight(1f),
 			)
@@ -206,7 +330,7 @@ fun AnalyticsScreen(
 			title = t.chartTitle24h,
 			trailing = {
 				FilterChip(
-					selected = chartAppFilter.isNotEmpty(),
+					selected = aFilter.appPkg.isNotEmpty(),
 					onClick = { isChartAppPickerOpen = true },
 					leadingIcon = {
 						Icon(Icons.Default.FilterList, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -230,6 +354,309 @@ fun AnalyticsScreen(
 				allowedColor = accent,
 				fmt = fmt,
 			)
+		}
+
+		Spacer(Modifier.height(16.dp))
+
+		SectionContainer(title = t.topAppsTitle) {
+			if (topApps.isEmpty()) {
+				Text(
+					text = t.topAppsEmpty,
+					fontSize = 12.sp,
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
+				)
+			} else {
+				Row(
+					horizontalArrangement = Arrangement.spacedBy(6.dp),
+					modifier = Modifier
+						.fillMaxWidth()
+						.horizontalScroll(rememberScrollState()),
+				) {
+					FilterChip(
+						selected = aFilter.appSortMode == ANALYTICS_SORT_BLOCKED,
+						onClick = { vm.updateAnalyticsFilter { it.copy(appSortMode = ANALYTICS_SORT_BLOCKED) } },
+						label = { Text(t.sortMostBlocked, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+					)
+					FilterChip(
+						selected = aFilter.appSortMode == ANALYTICS_SORT_RATE,
+						onClick = { vm.updateAnalyticsFilter { it.copy(appSortMode = ANALYTICS_SORT_RATE) } },
+						label = { Text(t.sortBlockRate, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+					)
+					FilterChip(
+						selected = aFilter.appSortMode == ANALYTICS_SORT_TOTAL,
+						onClick = { vm.updateAnalyticsFilter { it.copy(appSortMode = ANALYTICS_SORT_TOTAL) } },
+						label = { Text(t.sortTotal, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+					)
+					FilterChip(
+						selected = aFilter.appSortMode == ANALYTICS_SORT_ALLOWED,
+						onClick = { vm.updateAnalyticsFilter { it.copy(appSortMode = ANALYTICS_SORT_ALLOWED) } },
+						label = { Text(t.sortAllowed, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+					)
+				}
+				if (topApps.size > 5) {
+					Spacer(Modifier.height(6.dp))
+					OutlinedTextField(
+						value = appSearchQuery,
+						onValueChange = { appSearchQuery = it },
+						placeholder = { Text(t.appsSearchHint, fontSize = 12.sp) },
+						singleLine = true,
+						modifier = Modifier.fillMaxWidth(),
+					)
+				}
+				Spacer(Modifier.height(6.dp))
+				Text(
+					text = t.topAppsTapHint,
+					fontSize = 11.sp,
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
+				)
+				Spacer(Modifier.height(6.dp))
+				for (row in sortedTopApps.take(25)) {
+					val label = remember(row.appPkg, labelRev) { vm.appLabelFast(row.appPkg) }
+					val isFw = cfg.firewallWifiApps.contains(row.appPkg) || cfg.firewallMobileApps.contains(row.appPkg)
+					val isSelectedFilter = aFilter.appPkg == row.appPkg
+					val ratio = if (row.totalHits > 0L) (row.blockedHits.toFloat() / row.totalHits.toFloat()).coerceIn(0f, 1f) else 0f
+					val appBlockPct = ratio * 100f
+					val globalSharePct = if (globalBlockedForShare > 0L) {
+						(row.blockedHits.toDouble() * 100.0 / globalBlockedForShare.toDouble()).coerceIn(0.0, 100.0)
+					} else {
+						0.0
+					}
+
+					Row(
+						verticalAlignment = Alignment.CenterVertically,
+						modifier = Modifier
+							.fillMaxWidth()
+							.clip(RoundedCornerShape(8.dp))
+							.background(if (isSelectedFilter) accent.copy(alpha = 0.08f) else Color.Transparent)
+							.clickable { onOpenAppActivity(row.appPkg) }
+							.padding(vertical = 6.dp, horizontal = 4.dp),
+					) {
+						Column(modifier = Modifier.weight(1f)) {
+							Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+								Text(
+									text = label,
+									fontWeight = FontWeight.Medium,
+									fontSize = 13.sp,
+									maxLines = 1,
+									overflow = TextOverflow.Ellipsis,
+									modifier = Modifier.weight(1f, fill = false),
+								)
+								if (row.blockedHits > 0L) {
+									Box(
+										modifier = Modifier
+											.clip(RoundedCornerShape(5.dp))
+											.background(ShieldRed.copy(alpha = 0.14f))
+											.padding(horizontal = 5.dp, vertical = 1.dp),
+									) {
+										Text(
+											text = "%.1f%% ${t.shareShort}".format(Locale.US, globalSharePct),
+											fontSize = 9.5.sp,
+											fontWeight = FontWeight.Bold,
+											color = ShieldRed,
+											maxLines = 1,
+											softWrap = false,
+										)
+									}
+								}
+							}
+							Text(
+								text = "${fmt.format(row.blockedHits)} (%.0f%%) / ${fmt.format(row.totalHits)} • ${row.uniqueDomains} ${t.targetsLabel}".format(Locale.US, appBlockPct),
+								fontSize = 11.sp,
+								color = MaterialTheme.colorScheme.onSurfaceVariant,
+								maxLines = 1,
+								overflow = TextOverflow.Ellipsis,
+							)
+							Spacer(Modifier.height(4.dp))
+							LinearProgressIndicator(
+								progress = { ratio },
+								color = ShieldRed,
+								trackColor = accent.copy(alpha = 0.28f),
+								modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+							)
+						}
+						Spacer(Modifier.width(6.dp))
+						IconButton(
+							onClick = {
+								vm.setAnalyticsAppFilter(if (isSelectedFilter) "" else row.appPkg)
+							},
+							modifier = Modifier.size(32.dp),
+						) {
+							Icon(
+								Icons.Default.FilterList,
+								contentDescription = null,
+								tint = if (isSelectedFilter) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+								modifier = Modifier.size(18.dp),
+							)
+						}
+						FilterChip(
+							selected = isFw,
+							onClick = { vm.toggleAppFirewallBoth(row.appPkg) },
+							label = { Text(if (isFw) t.firewallOn else t.firewallOff, fontSize = 10.5.sp, maxLines = 1, softWrap = false) },
+						)
+					}
+					HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+				}
+			}
+		}
+
+		Spacer(Modifier.height(16.dp))
+
+		SectionContainer(
+			title = t.topDomainsTitle,
+			trailing = {
+				Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+					FilterChip(
+						selected = aFilter.domainStatusFilter == 1,
+						onClick = { vm.updateAnalyticsFilter { it.copy(domainStatusFilter = 1) } },
+						label = { Text(t.chartFilteredLine, fontSize = 10.5.sp, maxLines = 1, softWrap = false) },
+					)
+					FilterChip(
+						selected = aFilter.domainStatusFilter == -1,
+						onClick = { vm.updateAnalyticsFilter { it.copy(domainStatusFilter = -1) } },
+						label = { Text(t.periodAll, fontSize = 10.5.sp, maxLines = 1, softWrap = false) },
+					)
+					FilterChip(
+						selected = aFilter.domainStatusFilter == 0,
+						onClick = { vm.updateAnalyticsFilter { it.copy(domainStatusFilter = 0) } },
+						label = { Text(t.chartAllowedLine, fontSize = 10.5.sp, maxLines = 1, softWrap = false) },
+					)
+				}
+			},
+		) {
+			if (topDomains.isEmpty()) {
+				Text(
+					text = t.topDomainsEmpty,
+					fontSize = 12.sp,
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
+				)
+			} else {
+				val maxDomainHits = topDomains.maxOf {
+					when (aFilter.domainStatusFilter) {
+						1 -> it.blockedHits
+						0 -> it.allowedHits
+						else -> it.totalHits
+					}
+				}.coerceAtLeast(1L)
+				for (d in topDomains.take(15)) {
+					val metric = when (aFilter.domainStatusFilter) {
+						1 -> d.blockedHits
+						0 -> d.allowedHits
+						else -> d.totalHits
+					}
+					val barColor = when (aFilter.domainStatusFilter) {
+						1 -> ShieldRed
+						0 -> ShieldGreen
+						else -> if (d.blockedHits >= d.allowedHits) ShieldRed else accent
+					}
+					val sharePct = if (aFilter.domainStatusFilter == 1 && dispBlocked > 0L) {
+						(d.blockedHits.toDouble() * 100.0 / dispBlocked.toDouble()).coerceIn(0.0, 100.0)
+					} else if (dispReq > 0L) {
+						(metric.toDouble() * 100.0 / dispReq.toDouble()).coerceIn(0.0, 100.0)
+					} else {
+						0.0
+					}
+					val appLabel = remember(d.lastApp, labelRev) {
+						if (d.lastApp.isEmpty()) "" else vm.appLabelFast(d.lastApp)
+					}
+					Column(
+						modifier = Modifier
+							.fillMaxWidth()
+							.clip(RoundedCornerShape(8.dp))
+							.clickable { onOpenDomainActivity(d.host) }
+							.padding(vertical = 5.dp, horizontal = 2.dp),
+					) {
+						Row(verticalAlignment = Alignment.CenterVertically) {
+							Text(
+								text = d.host,
+								fontWeight = FontWeight.Medium,
+								fontSize = 12.5.sp,
+								maxLines = 1,
+								overflow = TextOverflow.Ellipsis,
+								modifier = Modifier.weight(1f),
+							)
+							Spacer(Modifier.width(8.dp))
+							Text(
+								text = "${fmt.format(metric)}x (%.1f%%)".format(Locale.US, sharePct),
+								fontWeight = FontWeight.Bold,
+								fontSize = 11.5.sp,
+								color = barColor,
+								maxLines = 1,
+								softWrap = false,
+							)
+						}
+						val sub = buildString {
+							if (appLabel.isNotEmpty())
+								append(appLabel)
+							if (d.lastRule.isNotEmpty()) {
+								if (isNotEmpty()) append(" • ")
+								append(TranslationManager.localizeRuleSource(d.lastRule, s))
+							}
+						}
+						if (sub.isNotEmpty()) {
+							Text(
+								text = sub,
+								fontSize = 10.5.sp,
+								color = MaterialTheme.colorScheme.onSurfaceVariant,
+								maxLines = 1,
+								overflow = TextOverflow.Ellipsis,
+							)
+						}
+						Spacer(Modifier.height(3.dp))
+						LinearProgressIndicator(
+							progress = { (metric.toFloat() / maxDomainHits.toFloat()).coerceIn(0.02f, 1f) },
+							color = barColor,
+							trackColor = MaterialTheme.colorScheme.outline,
+							modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+						)
+					}
+				}
+			}
+		}
+
+		Spacer(Modifier.height(16.dp))
+
+		SectionContainer(title = t.topRuleSourcesTitle) {
+			if (topRuleSources.isEmpty()) {
+				Text(
+					text = t.topRuleSourcesEmpty,
+					fontSize = 12.sp,
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
+				)
+			} else {
+				val maxSrc = topRuleSources.maxOf { it.blockedHits }.coerceAtLeast(1L)
+				val totalSrcHits = topRuleSources.sumOf { it.blockedHits }.coerceAtLeast(1L)
+				for (src in topRuleSources) {
+					val pct = (src.blockedHits.toDouble() * 100.0 / totalSrcHits.toDouble()).coerceIn(0.0, 100.0)
+					Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+						Row(verticalAlignment = Alignment.CenterVertically) {
+							Text(
+								text = TranslationManager.localizeRuleSource(src.ruleSource, s),
+								fontWeight = FontWeight.Medium,
+								fontSize = 12.5.sp,
+								maxLines = 1,
+								overflow = TextOverflow.Ellipsis,
+								modifier = Modifier.weight(1f),
+							)
+							Spacer(Modifier.width(8.dp))
+							Text(
+								text = "${fmt.format(src.blockedHits)} (%.1f%%)".format(Locale.US, pct),
+								fontWeight = FontWeight.SemiBold,
+								fontSize = 11.5.sp,
+								color = ShieldAmber,
+								maxLines = 1,
+								softWrap = false,
+							)
+						}
+						Spacer(Modifier.height(3.dp))
+						LinearProgressIndicator(
+							progress = { (src.blockedHits.toFloat() / maxSrc.toFloat()).coerceIn(0.02f, 1f) },
+							color = ShieldAmber,
+							trackColor = MaterialTheme.colorScheme.outline,
+							modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+						)
+					}
+				}
+			}
 		}
 
 		Spacer(Modifier.height(16.dp))
@@ -292,62 +719,6 @@ fun AnalyticsScreen(
 			}
 		}
 
-		Spacer(Modifier.height(16.dp))
-
-		SectionContainer(title = t.topAppsTitle) {
-			if (topApps.isEmpty()) {
-				Text(
-					text = t.topAppsEmpty,
-					fontSize = 12.sp,
-					color = MaterialTheme.colorScheme.onSurfaceVariant,
-				)
-			} else {
-				Text(
-					text = t.topAppsTapHint,
-					fontSize = 11.sp,
-					color = MaterialTheme.colorScheme.onSurfaceVariant,
-				)
-				Spacer(Modifier.height(6.dp))
-				for (row in topApps.take(20)) {
-					val label = remember(row.appPkg, labelRev) { vm.appLabelFast(row.appPkg) }
-					val isFw = cfg.firewallWifiApps.contains(row.appPkg) || cfg.firewallMobileApps.contains(row.appPkg)
-					val ratio = if (row.totalHits > 0L) (row.blockedHits.toFloat() / row.totalHits.toFloat()).coerceIn(0f, 1f) else 0f
-
-					Row(
-						verticalAlignment = Alignment.CenterVertically,
-						modifier = Modifier
-							.fillMaxWidth()
-							.clip(RoundedCornerShape(8.dp))
-							.clickable { onOpenAppActivity(row.appPkg) }
-							.padding(vertical = 6.dp, horizontal = 2.dp),
-					) {
-						Column(modifier = Modifier.weight(1f)) {
-							Text(label, fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-							Text(
-								text = "${fmt.format(row.blockedHits)} ${t.blockedLabel} / ${fmt.format(row.totalHits)} ${t.totalLabel} • ${row.uniqueDomains} ${t.targetsLabel}",
-								fontSize = 11.sp,
-								color = MaterialTheme.colorScheme.onSurfaceVariant,
-							)
-							Spacer(Modifier.height(4.dp))
-							LinearProgressIndicator(
-								progress = { ratio },
-								color = ShieldRed,
-								trackColor = accent.copy(alpha = 0.28f),
-								modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
-							)
-						}
-						Spacer(Modifier.width(10.dp))
-						FilterChip(
-							selected = isFw,
-							onClick = { vm.toggleAppFirewallBoth(row.appPkg) },
-							label = { Text(if (isFw) t.firewallOn else t.firewallOff, fontSize = 11.sp, maxLines = 1, softWrap = false) },
-						)
-					}
-					HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-				}
-			}
-		}
-
 		Spacer(Modifier.height(24.dp))
 		}
 	}
@@ -359,7 +730,7 @@ fun AnalyticsScreen(
 		AnalyticsAppFilterDialog(
 			vm = vm,
 			candidatePkgs = allCandidatePkgs,
-			selectedPkg = chartAppFilter,
+			selectedPkg = aFilter.appPkg,
 			onSelect = { pkg ->
 				vm.setAnalyticsAppFilter(pkg)
 				isChartAppPickerOpen = false
