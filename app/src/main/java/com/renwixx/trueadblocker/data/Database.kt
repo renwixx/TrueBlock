@@ -434,6 +434,17 @@ interface TrafficDao {
 
 	@Query(
 		"""
+		SELECT appPkg FROM traffic_raw
+		WHERE target = :target AND appPkg != ''
+		GROUP BY appPkg
+		ORDER BY MAX(ts) DESC
+		LIMIT :limit
+		"""
+	)
+	suspend fun getAppsForTarget(target: String, limit: Int = 30): List<String>
+
+	@Query(
+		"""
 		INSERT INTO traffic_agg (
 			target, isBlocked, isRoute, hitCount, firstSeen, lastSeen, lastApp, lastRule,
 			blockedHits, allowedHits, cnameHits, host, contentType, fileExt, isModified
@@ -836,6 +847,130 @@ interface TrafficDao {
 		minHits: Int = 30,
 		limit: Int = 12,
 	): List<RetryStormRow>
+
+	@Query(
+		"""
+		SELECT
+			COALESCE(SUM(blockedCount), 0) AS blockedCount,
+			COALESCE(SUM(allowedCount), 0) AS allowedCount
+		FROM hourly_traffic_stats
+		WHERE hourEpoch = :hourEpoch
+		"""
+	)
+	suspend fun getHourTotals(hourEpoch: Long): PeriodTotals
+
+	@Query(
+		"""
+		SELECT
+			COALESCE(SUM(blockedCount), 0) AS blockedCount,
+			COALESCE(SUM(allowedCount), 0) AS allowedCount
+		FROM app_hourly_traffic_stats
+		WHERE appPkg = :appPkg AND hourEpoch = :hourEpoch
+		"""
+	)
+	suspend fun getHourTotalsForApp(appPkg: String, hourEpoch: Long): PeriodTotals
+
+	@Query(
+		"""
+		SELECT
+			COALESCE(SUM(blockedCount), 0) AS blockedCount,
+			COALESCE(SUM(allowedCount), 0) AS allowedCount
+		FROM daily_traffic_stats
+		WHERE dayEpoch = :dayEpoch
+		AND (:appPkg = '' OR appPkg = :appPkg)
+		"""
+	)
+	suspend fun getDayTotals(dayEpoch: Long, appPkg: String = ""): PeriodTotals
+
+	@Query(
+		"""
+		SELECT
+			h.appPkg AS appPkg,
+			SUM(h.blockedCount + h.allowedCount) AS totalHits,
+			SUM(h.blockedCount) AS blockedHits,
+			(SELECT COUNT(DISTINCT CASE WHEN r.host != '' THEN r.host ELSE r.target END) FROM traffic_raw r WHERE r.appPkg = h.appPkg AND r.ts >= :fromTs AND r.ts < :toTs) AS uniqueDomains
+		FROM app_hourly_traffic_stats h
+		WHERE h.appPkg != '' AND h.appPkg != 'System DNS' AND h.hourEpoch = :hourEpoch
+		GROUP BY h.appPkg
+		ORDER BY SUM(h.blockedCount) DESC, SUM(h.blockedCount + h.allowedCount) DESC
+		LIMIT :limit
+		"""
+	)
+	suspend fun getTopAppsBreakdownForHour(hourEpoch: Long, fromTs: Long, toTs: Long, limit: Int = 60): List<AppTrafficRow>
+
+	@Query(
+		"""
+		SELECT
+			d.appPkg AS appPkg,
+			SUM(d.blockedCount + d.allowedCount) AS totalHits,
+			SUM(d.blockedCount) AS blockedHits,
+			(SELECT COUNT(DISTINCT CASE WHEN r.host != '' THEN r.host ELSE r.target END) FROM traffic_raw r WHERE r.appPkg = d.appPkg AND r.ts >= :fromTs AND r.ts < :toTs) AS uniqueDomains
+		FROM daily_traffic_stats d
+		WHERE d.appPkg != '' AND d.appPkg != 'System DNS' AND d.dayEpoch = :dayEpoch
+		GROUP BY d.appPkg
+		ORDER BY SUM(d.blockedCount) DESC, SUM(d.blockedCount + d.allowedCount) DESC
+		LIMIT :limit
+		"""
+	)
+	suspend fun getTopAppsBreakdownForDay(dayEpoch: Long, fromTs: Long, toTs: Long, limit: Int = 60): List<AppTrafficRow>
+
+	@Query(
+		"""
+		SELECT
+			CASE WHEN host != '' THEN host ELSE target END AS host,
+			COUNT(*) AS totalHits,
+			SUM(CASE WHEN isBlocked = 1 THEN 1 ELSE 0 END) AS blockedHits,
+			SUM(CASE WHEN isBlocked = 0 THEN 1 ELSE 0 END) AS allowedHits,
+			MAX(appPkg) AS lastApp,
+			MAX(matchedRule) AS lastRule
+		FROM traffic_raw
+		WHERE ts >= :fromTs AND ts < :toTs
+		AND (:appPkg = '' OR appPkg = :appPkg)
+		AND (
+			:statusFilter = -1
+			OR (:statusFilter = 1 AND isBlocked = 1)
+			OR (:statusFilter = 0 AND isBlocked = 0)
+		)
+		GROUP BY CASE WHEN host != '' THEN host ELSE target END
+		ORDER BY
+			CASE
+				WHEN :statusFilter = 1 THEN SUM(CASE WHEN isBlocked = 1 THEN 1 ELSE 0 END)
+				WHEN :statusFilter = 0 THEN SUM(CASE WHEN isBlocked = 0 THEN 1 ELSE 0 END)
+				ELSE COUNT(*)
+			END DESC
+		LIMIT :limit
+		"""
+	)
+	suspend fun getTopDomainsInRange(
+		appPkg: String = "",
+		fromTs: Long,
+		toTs: Long,
+		statusFilter: Int = 1,
+		limit: Int = 35,
+	): List<DomainStatRow>
+
+	@Query(
+		"""
+		SELECT
+			matchedRule AS ruleSource,
+			COUNT(*) AS blockedHits,
+			COUNT(DISTINCT target) AS uniqueTargets
+		FROM traffic_raw
+		WHERE isBlocked = 1
+		AND matchedRule != ''
+		AND ts >= :fromTs AND ts < :toTs
+		AND (:appPkg = '' OR appPkg = :appPkg)
+		GROUP BY matchedRule
+		ORDER BY COUNT(*) DESC
+		LIMIT :limit
+		"""
+	)
+	suspend fun getTopRuleSourcesInRange(
+		appPkg: String = "",
+		fromTs: Long,
+		toTs: Long,
+		limit: Int = 100,
+	): List<RuleSourceStatRow>
 
 	@Query("DELETE FROM traffic_agg")
 	suspend fun clearAgg()

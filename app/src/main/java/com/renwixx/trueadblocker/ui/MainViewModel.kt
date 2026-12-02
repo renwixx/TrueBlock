@@ -112,6 +112,8 @@ data class AnalyticsFilterState(
 	val domainStatusFilter: Int = 1,
 	val appSortMode: Int = ANALYTICS_SORT_BLOCKED,
 	val excludedApps: Set<String> = emptySet(),
+	val selectedHourEpoch: Long? = null,
+	val selectedDayEpoch: Long? = null,
 )
 
 data class AnalyticsScopeSummary(
@@ -246,6 +248,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 	private val _syncQueue = ConcurrentLinkedQueue<suspend () -> Unit>()
 	private var _syncWorkerJob: Job? = null
+	private var _analyticsJob: Job? = null
 
 	private val _pagingCfg = PagingConfig(
 		pageSize = 50,
@@ -395,7 +398,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	}
 
 	fun refreshAnalytics() {
-		viewModelScope.launch(Dispatchers.IO) {
+		_analyticsJob?.cancel()
+		_analyticsJob = viewModelScope.launch(Dispatchers.IO) {
 			val f = _analyticsFilter.value
 			val now = System.currentTimeMillis()
 			val isDailyMode = f.periodHours >= ANALYTICS_PERIOD_7D
@@ -405,6 +409,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			val chartSince = now - chartHours * 3_600_000L
 			val periodSince = if (f.periodHours > 0) now - f.periodHours.toLong() * 3_600_000L else 0L
 			val appPkg = f.appPkg
+
+			val activeHour = if (!isDailyMode) f.selectedHourEpoch else null
+			val activeDay = if (isDailyMode) f.selectedDayEpoch else null
+			val sliceFromTs = when {
+				activeHour != null -> activeHour * 3_600_000L
+				activeDay != null -> activeDay * 86_400_000L
+				else -> 0L
+			}
+			val sliceToTs = when {
+				activeHour != null -> (activeHour + 1L) * 3_600_000L
+				activeDay != null -> (activeDay + 1L) * 86_400_000L
+				else -> 0L
+			}
+			val isSliceActive = activeHour != null || activeDay != null
 
 			if (isDailyMode) {
 				_dailyBuckets.value = _db.trafficDao().getDailyActivity(sinceDay, appPkg)
@@ -417,6 +435,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			}
 
 			val apps = when {
+				activeHour != null -> _db.trafficDao().getTopAppsBreakdownForHour(activeHour, sliceFromTs, sliceToTs, 60)
+				activeDay != null -> _db.trafficDao().getTopAppsBreakdownForDay(activeDay, sliceFromTs, sliceToTs, 60)
 				isDailyMode -> _db.trafficDao().getTopAppsBreakdownDailySince(sinceDay, periodSince, 60)
 				periodSince > 0L -> _db.trafficDao().getTopAppsBreakdownSince(periodSince, 60)
 				else -> _db.trafficDao().getTopAppsBreakdown(60)
@@ -427,7 +447,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			val globalTotalBlocked: Long
 			var scopeReq: Long
 			var scopeBlocked: Long
-			if (isDailyMode) {
+			if (activeHour != null) {
+				val g = _db.trafficDao().getHourTotals(activeHour)
+				globalTotalBlocked = g.blockedCount
+				globalTotalReq = g.blockedCount + g.allowedCount
+				if (appPkg.isEmpty()) {
+					scopeBlocked = g.blockedCount
+					scopeReq = globalTotalReq
+				} else {
+					val a = _db.trafficDao().getHourTotalsForApp(appPkg, activeHour)
+					scopeBlocked = a.blockedCount
+					scopeReq = a.blockedCount + a.allowedCount
+				}
+			} else if (activeDay != null) {
+				val g = _db.trafficDao().getDayTotals(activeDay, "")
+				globalTotalBlocked = g.blockedCount
+				globalTotalReq = g.blockedCount + g.allowedCount
+				if (appPkg.isEmpty()) {
+					scopeBlocked = g.blockedCount
+					scopeReq = globalTotalReq
+				} else {
+					val a = _db.trafficDao().getDayTotals(activeDay, appPkg)
+					scopeBlocked = a.blockedCount
+					scopeReq = a.blockedCount + a.allowedCount
+				}
+			} else if (isDailyMode) {
 				val g = _db.trafficDao().getDailyPeriodTotals(sinceDay, "")
 				globalTotalBlocked = g.blockedCount
 				globalTotalReq = g.blockedCount + g.allowedCount
@@ -473,6 +517,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 					if (row != null) {
 						exclReq += row.totalHits
 						exclBlocked += row.blockedHits
+					} else if (activeHour != null) {
+						val p = _db.trafficDao().getHourTotalsForApp(exPkg, activeHour)
+						exclReq += p.blockedCount + p.allowedCount
+						exclBlocked += p.blockedCount
+					} else if (activeDay != null) {
+						val p = _db.trafficDao().getDayTotals(activeDay, exPkg)
+						exclReq += p.blockedCount + p.allowedCount
+						exclBlocked += p.blockedCount
 					} else if (isDailyMode) {
 						val p = _db.trafficDao().getDailyPeriodTotals(sinceDay, exPkg)
 						exclReq += p.blockedCount + p.allowedCount
@@ -503,23 +555,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 				excludedBlocked = exclBlocked,
 			)
 
-			val rawDomains = _db.trafficDao().getTopDomainsBreakdown(
-				appPkg = appPkg,
-				sinceTs = periodSince,
-				statusFilter = f.domainStatusFilter,
-				limit = 35,
-			)
+			val rawDomains = if (isSliceActive) {
+				_db.trafficDao().getTopDomainsInRange(
+					appPkg = appPkg,
+					fromTs = sliceFromTs,
+					toTs = sliceToTs,
+					statusFilter = f.domainStatusFilter,
+					limit = 35,
+				)
+			} else {
+				_db.trafficDao().getTopDomainsBreakdown(
+					appPkg = appPkg,
+					sinceTs = periodSince,
+					statusFilter = f.domainStatusFilter,
+					limit = 35,
+				)
+			}
 			_topDomainsBreakdown.value = if (appPkg.isEmpty() && f.excludedApps.isNotEmpty()) {
 				rawDomains.filterNot { f.excludedApps.contains(it.lastApp) }.take(20)
 			} else {
 				rawDomains.take(20)
 			}
 
-			val rawSources = _db.trafficDao().getTopRuleSourcesRaw(
-				appPkg = appPkg,
-				sinceTs = periodSince,
-				limit = 100,
-			)
+			val rawSources = if (isSliceActive) {
+				_db.trafficDao().getTopRuleSourcesInRange(
+					appPkg = appPkg,
+					fromTs = sliceFromTs,
+					toTs = sliceToTs,
+					limit = 100,
+				)
+			} else {
+				_db.trafficDao().getTopRuleSourcesRaw(
+					appPkg = appPkg,
+					sinceTs = periodSince,
+					limit = 100,
+				)
+			}
 			val grouped = LinkedHashMap<String, Pair<Long, Int>>()
 			for (row in rawSources) {
 				val cleanName = normalizeRuleSourceLabel(row.ruleSource)
@@ -824,6 +895,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		}
 
 		return pkg
+	}
+
+	fun appNameOnlyFast(pkg: String): String {
+		if (pkg.isEmpty() || pkg == "System DNS")
+			return pkg
+		val full = appLabelFast(pkg)
+		val suffix = " ($pkg)"
+		return if (full.endsWith(suffix) && full.length > suffix.length) {
+			full.substring(0, full.length - suffix.length)
+		} else {
+			full
+		}
+	}
+
+	suspend fun getAppsForTarget(target: String, fallbackApp: String): List<String> {
+		val fromRaw = kotlinx.coroutines.withContext(Dispatchers.IO) {
+			_db.trafficDao().getAppsForTarget(target, 30)
+		}
+		val merged = LinkedHashSet<String>(fromRaw.size + 1)
+		for (p in fromRaw) {
+			if (p.isNotBlank())
+				merged.add(p)
+		}
+		if (fallbackApp.isNotBlank())
+			merged.add(fallbackApp)
+		val realApps = merged.filter { it != "System DNS" }
+		return if (realApps.isNotEmpty()) realApps else merged.toList()
 	}
 
 	fun loadInstalledAppsIfNeeded() {

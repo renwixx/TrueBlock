@@ -550,4 +550,49 @@ class CosmeticInspectorAndModifiedTrafficTest {
 		assertFalse(engine.matchDns("yandex.com", "com.android.chrome").isBlocked)
 		assertFalse(engine.matchDns("global-blocked.test", "com.vip.app").isBlocked)
 	}
+
+	@Test
+	fun trafficDaoTimeSliceAndTargetAppsQueriesReturnExactBuckets() = runBlocking {
+		val dao = db.trafficDao()
+		val hourA = 500_000L
+		val hourB = 500_001L
+		val fromA = hourA * 3_600_000L
+		val toA = (hourA + 1L) * 3_600_000L
+		val fromB = hourB * 3_600_000L
+
+		dao.upsertHourlyBucket(hourA, blockedDelta = 15L, allowedDelta = 5L)
+		dao.upsertHourlyBucket(hourB, blockedDelta = 40L, allowedDelta = 10L)
+		dao.upsertAppHourlyBucket("com.app.one", hourA, blockedDelta = 12L, allowedDelta = 3L)
+		dao.upsertAppHourlyBucket("com.app.two", hourA, blockedDelta = 3L, allowedDelta = 2L)
+		dao.upsertAppHourlyBucket("com.app.two", hourB, blockedDelta = 40L, allowedDelta = 10L)
+
+		dao.insertRawBatch(
+			listOf(
+				RawLog(target = "shared.ad.test", host = "shared.ad.test", proto = "DNS", isBlocked = true, appPkg = "com.app.one", matchedRule = "HaGeZi • ||shared.ad.test^", ts = fromA + 1_000L),
+				RawLog(target = "shared.ad.test", host = "shared.ad.test", proto = "DNS", isBlocked = true, appPkg = "com.app.two", matchedRule = "HaGeZi • ||shared.ad.test^", ts = fromA + 2_000L),
+				RawLog(target = "other.hour.test", host = "other.hour.test", proto = "DNS", isBlocked = true, appPkg = "com.app.two", matchedRule = "OISD • ||other.hour.test^", ts = fromB + 1_000L),
+			)
+		)
+
+		val senders = dao.getAppsForTarget("shared.ad.test")
+		assertEquals(listOf("com.app.two", "com.app.one"), senders)
+
+		val totalsA = dao.getHourTotals(hourA)
+		assertEquals(15L, totalsA.blockedCount)
+		assertEquals(5L, totalsA.allowedCount)
+
+		val appsA = dao.getTopAppsBreakdownForHour(hourA, fromA, toA, 10)
+		assertEquals(2, appsA.size)
+		assertEquals("com.app.one", appsA[0].appPkg)
+		assertEquals(12L, appsA[0].blockedHits)
+
+		val domainsA = dao.getTopDomainsInRange(appPkg = "", fromTs = fromA, toTs = toA, statusFilter = 1, limit = 10)
+		assertEquals(1, domainsA.size)
+		assertEquals("shared.ad.test", domainsA[0].host)
+		assertEquals(2L, domainsA[0].blockedHits)
+
+		val sourcesA = dao.getTopRuleSourcesInRange(appPkg = "", fromTs = fromA, toTs = toA, limit = 10)
+		assertEquals(1, sourcesA.size)
+		assertEquals(2L, sourcesA[0].blockedHits)
+	}
 }

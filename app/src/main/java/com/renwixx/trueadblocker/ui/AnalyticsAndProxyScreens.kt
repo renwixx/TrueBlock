@@ -1,5 +1,6 @@
 package com.renwixx.trueadblocker.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,6 +36,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Refresh
@@ -145,6 +148,7 @@ fun AnalyticsScreen(
 	var isParamEditorOpen by remember { mutableStateOf(false) }
 	var isChartAppPickerOpen by remember { mutableStateOf(false) }
 	var isExcludeAppsOpen by remember { mutableStateOf(false) }
+	var isRetryStormsExpanded by remember { mutableStateOf(false) }
 	var appSearchQuery by remember { mutableStateOf("") }
 	var isInitialLoaded by remember { mutableStateOf(false) }
 
@@ -158,11 +162,23 @@ fun AnalyticsScreen(
 		}
 	}
 
-	val isUnfilteredAllTime = aFilter.periodHours == ANALYTICS_PERIOD_ALL && aFilter.appPkg.isEmpty() && aFilter.excludedApps.isEmpty()
+	val isDailyMode = aFilter.periodHours >= ANALYTICS_PERIOD_7D
+	val selDay = aFilter.selectedDayEpoch
+	val selHour = aFilter.selectedHourEpoch
+	val isTimeSliceActive = if (isDailyMode) selDay != null else selHour != null
+	val sliceDateFmt = remember { SimpleDateFormat("dd MMM", Locale.getDefault()) }
+	val activeSliceLabel = remember(isDailyMode, selHour, selDay) {
+		when {
+			isDailyMode && selDay != null -> sliceDateFmt.format(Date(selDay * 86_400_000L + 43_200_000L))
+			!isDailyMode && selHour != null -> formatChartHourRange(selHour)
+			else -> ""
+		}
+	}
+	val isUnfilteredAllTime = aFilter.periodHours == ANALYTICS_PERIOD_ALL && aFilter.appPkg.isEmpty() && aFilter.excludedApps.isEmpty() && !isTimeSliceActive
 	val dispReq = if (isUnfilteredAllTime) totalReq else scopeSummary.totalRequests
 	val dispBlocked = if (isUnfilteredAllTime) totalBlocked else scopeSummary.totalBlocked
 	val dispAllowed = (dispReq - dispBlocked).coerceAtLeast(0L)
-	val globalBlockedForShare = if (aFilter.periodHours == ANALYTICS_PERIOD_ALL) {
+	val globalBlockedForShare = if (aFilter.periodHours == ANALYTICS_PERIOD_ALL && !isTimeSliceActive) {
 		totalBlocked.coerceAtLeast(1L)
 	} else {
 		scopeSummary.globalTotalBlocked.coerceAtLeast(1L)
@@ -173,7 +189,6 @@ fun AnalyticsScreen(
 	} else {
 		0.0
 	}
-	val isDailyMode = aFilter.periodHours >= ANALYTICS_PERIOD_7D
 	val fmt = remember { NumberFormat.getIntegerInstance(Locale.US) }
 	val chartFilterLabel = remember(aFilter.appPkg, labelRev, m.allApps) {
 		if (aFilter.appPkg.isEmpty()) m.allApps else vm.appLabelFast(aFilter.appPkg)
@@ -224,27 +239,27 @@ fun AnalyticsScreen(
 		) {
 			FilterChip(
 				selected = aFilter.periodHours == ANALYTICS_PERIOD_ALL,
-				onClick = { vm.updateAnalyticsFilter { it.copy(periodHours = ANALYTICS_PERIOD_ALL) } },
+				onClick = { vm.updateAnalyticsFilter { it.copy(periodHours = ANALYTICS_PERIOD_ALL, selectedHourEpoch = null, selectedDayEpoch = null) } },
 				label = { Text(t.periodAll, fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
 			)
 			FilterChip(
 				selected = aFilter.periodHours == ANALYTICS_PERIOD_24H,
-				onClick = { vm.updateAnalyticsFilter { it.copy(periodHours = ANALYTICS_PERIOD_24H) } },
+				onClick = { vm.updateAnalyticsFilter { it.copy(periodHours = ANALYTICS_PERIOD_24H, selectedHourEpoch = null, selectedDayEpoch = null) } },
 				label = { Text("24${m.hrShort}", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
 			)
 			FilterChip(
 				selected = aFilter.periodHours == ANALYTICS_PERIOD_72H,
-				onClick = { vm.updateAnalyticsFilter { it.copy(periodHours = ANALYTICS_PERIOD_72H) } },
+				onClick = { vm.updateAnalyticsFilter { it.copy(periodHours = ANALYTICS_PERIOD_72H, selectedHourEpoch = null, selectedDayEpoch = null) } },
 				label = { Text("72${m.hrShort}", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
 			)
 			FilterChip(
 				selected = aFilter.periodHours == ANALYTICS_PERIOD_7D,
-				onClick = { vm.updateAnalyticsFilter { it.copy(periodHours = ANALYTICS_PERIOD_7D) } },
+				onClick = { vm.updateAnalyticsFilter { it.copy(periodHours = ANALYTICS_PERIOD_7D, selectedHourEpoch = null, selectedDayEpoch = null) } },
 				label = { Text("7${t.dayShort}", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
 			)
 			FilterChip(
 				selected = aFilter.periodHours == ANALYTICS_PERIOD_30D,
-				onClick = { vm.updateAnalyticsFilter { it.copy(periodHours = ANALYTICS_PERIOD_30D) } },
+				onClick = { vm.updateAnalyticsFilter { it.copy(periodHours = ANALYTICS_PERIOD_30D, selectedHourEpoch = null, selectedDayEpoch = null) } },
 				label = { Text("30${t.dayShort}", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
 			)
 			FilterChip(
@@ -438,6 +453,10 @@ fun AnalyticsScreen(
 					blockedColor = ShieldRed,
 					allowedColor = accent,
 					fmt = fmt,
+					selectedDayEpoch = aFilter.selectedDayEpoch,
+					onSelectDayEpoch = { dayEpoch ->
+						vm.updateAnalyticsFilter { it.copy(selectedDayEpoch = dayEpoch, selectedHourEpoch = null) }
+					},
 				)
 			} else {
 				HourlyStackedBarChart(
@@ -445,6 +464,10 @@ fun AnalyticsScreen(
 					blockedColor = ShieldRed,
 					allowedColor = accent,
 					fmt = fmt,
+					selectedHourEpoch = aFilter.selectedHourEpoch,
+					onSelectHourEpoch = { hourEpoch ->
+						vm.updateAnalyticsFilter { it.copy(selectedHourEpoch = hourEpoch, selectedDayEpoch = null) }
+					},
 				)
 			}
 		}
@@ -459,92 +482,111 @@ fun AnalyticsScreen(
 					.border(1.dp, ShieldAmber.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
 					.padding(14.dp),
 			) {
-				Text(
-					text = "⚡ ${t.retryStormTitle}",
-					fontWeight = FontWeight.Bold,
-					fontSize = 14.5.sp,
-					color = ShieldAmber,
-				)
-				Text(
-					text = t.retryStormDesc,
-					fontSize = 11.sp,
-					color = MaterialTheme.colorScheme.onSurfaceVariant,
-				)
-				Spacer(Modifier.height(8.dp))
-				for ((idx, storm) in retryStorms.take(8).withIndex()) {
-					if (idx > 0)
-						HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-					val stormAppLabel = remember(storm.appPkg, labelRev) {
-						if (storm.appPkg.isEmpty()) "" else vm.appLabelFast(storm.appPkg)
-					}
-					val isHighStorm = storm.blockedLastHour >= 100L
-					val spanSec = ((storm.lastTs - storm.firstTs) / 1000.0).coerceAtLeast(1.0)
-					val avgIntervalSec = if (storm.blockedLastHour > 1L) spanSec / (storm.blockedLastHour - 1L).toDouble() else spanSec
-					val intervalText = if (avgIntervalSec < 60.0) {
-						"~%.1fs".format(Locale.US, avgIntervalSec)
-					} else {
-						"~%.1f${m.minShort}".format(Locale.US, avgIntervalSec / 60.0)
-					}
-					val isExcluded = storm.appPkg.isNotEmpty() && aFilter.excludedApps.contains(storm.appPkg)
+				Row(
+					verticalAlignment = Alignment.CenterVertically,
+					modifier = Modifier
+						.fillMaxWidth()
+						.clip(RoundedCornerShape(8.dp))
+						.clickable { isRetryStormsExpanded = !isRetryStormsExpanded },
+				) {
+					Text(
+						text = "⚡ ${t.retryStormTitle} (${retryStorms.size})",
+						fontWeight = FontWeight.Bold,
+						fontSize = 14.5.sp,
+						color = ShieldAmber,
+						modifier = Modifier.weight(1f),
+					)
+					Icon(
+						imageVector = if (isRetryStormsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+						contentDescription = null,
+						tint = ShieldAmber,
+					)
+				}
+				AnimatedVisibility(visible = isRetryStormsExpanded) {
+					Column(modifier = Modifier.fillMaxWidth()) {
+						Spacer(Modifier.height(4.dp))
+						Text(
+							text = t.retryStormDesc,
+							fontSize = 11.sp,
+							color = MaterialTheme.colorScheme.onSurfaceVariant,
+						)
+						Spacer(Modifier.height(8.dp))
+						for ((idx, storm) in retryStorms.take(8).withIndex()) {
+							if (idx > 0)
+								HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+							val stormAppLabel = remember(storm.appPkg, labelRev) {
+								if (storm.appPkg.isEmpty()) "" else vm.appLabelFast(storm.appPkg)
+							}
+							val isHighStorm = storm.blockedLastHour >= 100L
+							val spanSec = ((storm.lastTs - storm.firstTs) / 1000.0).coerceAtLeast(1.0)
+							val avgIntervalSec = if (storm.blockedLastHour > 1L) spanSec / (storm.blockedLastHour - 1L).toDouble() else spanSec
+							val intervalText = if (avgIntervalSec < 60.0) {
+								"~%.1fs".format(Locale.US, avgIntervalSec)
+							} else {
+								"~%.1f${m.minShort}".format(Locale.US, avgIntervalSec / 60.0)
+							}
+							val isExcluded = storm.appPkg.isNotEmpty() && aFilter.excludedApps.contains(storm.appPkg)
 
-					Row(
-						verticalAlignment = Alignment.CenterVertically,
-						modifier = Modifier
-							.fillMaxWidth()
-							.clip(RoundedCornerShape(8.dp))
-							.clickable { onOpenDomainActivity(storm.host) }
-							.padding(vertical = 6.dp, horizontal = 2.dp),
-					) {
-						Column(modifier = Modifier.weight(1f)) {
-							Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-								Text(
-									text = storm.host,
-									fontWeight = FontWeight.SemiBold,
-									fontSize = 12.5.sp,
-									maxLines = 1,
-									overflow = TextOverflow.Ellipsis,
-									modifier = Modifier.weight(1f, fill = false),
-								)
-								Box(
-									modifier = Modifier
-										.clip(RoundedCornerShape(5.dp))
-										.background((if (isHighStorm) ShieldRed else ShieldAmber).copy(alpha = 0.16f))
-										.padding(horizontal = 5.dp, vertical = 1.dp),
-								) {
+							Row(
+								verticalAlignment = Alignment.CenterVertically,
+								modifier = Modifier
+									.fillMaxWidth()
+									.clip(RoundedCornerShape(8.dp))
+									.clickable { onOpenDomainActivity(storm.host) }
+									.padding(vertical = 6.dp, horizontal = 2.dp),
+							) {
+								Column(modifier = Modifier.weight(1f)) {
+									Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+										Text(
+											text = storm.host,
+											fontWeight = FontWeight.SemiBold,
+											fontSize = 12.5.sp,
+											maxLines = 1,
+											overflow = TextOverflow.Ellipsis,
+											modifier = Modifier.weight(1f, fill = false),
+										)
+										Box(
+											modifier = Modifier
+												.clip(RoundedCornerShape(5.dp))
+												.background((if (isHighStorm) ShieldRed else ShieldAmber).copy(alpha = 0.16f))
+												.padding(horizontal = 5.dp, vertical = 1.dp),
+										) {
+											Text(
+												text = "${fmt.format(storm.blockedLastHour)}${t.chartPerHrSuffix}",
+												fontSize = 10.sp,
+												fontWeight = FontWeight.Bold,
+												color = if (isHighStorm) ShieldRed else ShieldAmber,
+												maxLines = 1,
+												softWrap = false,
+											)
+										}
+									}
+									val sub = buildString {
+										if (stormAppLabel.isNotEmpty())
+											append(stormAppLabel).append(" • ")
+										append("${t.retryEveryPrefix} $intervalText")
+									}
 									Text(
-										text = "${fmt.format(storm.blockedLastHour)}${t.chartPerHrSuffix}",
-										fontSize = 10.sp,
-										fontWeight = FontWeight.Bold,
-										color = if (isHighStorm) ShieldRed else ShieldAmber,
+										text = sub,
+										fontSize = 11.sp,
+										color = MaterialTheme.colorScheme.onSurfaceVariant,
 										maxLines = 1,
-										softWrap = false,
+										overflow = TextOverflow.Ellipsis,
 									)
 								}
-							}
-							val sub = buildString {
-								if (stormAppLabel.isNotEmpty())
-									append(stormAppLabel).append(" • ")
-								append("${t.retryEveryPrefix} $intervalText")
-							}
-							Text(
-								text = sub,
-								fontSize = 11.sp,
-								color = MaterialTheme.colorScheme.onSurfaceVariant,
-								maxLines = 1,
-								overflow = TextOverflow.Ellipsis,
-							)
-						}
-						if (storm.appPkg.isNotEmpty() && aFilter.appPkg.isEmpty()) {
-							IconButton(
-								onClick = { vm.toggleAnalyticsExcludedApp(storm.appPkg) },
-								modifier = Modifier.size(32.dp),
-							) {
-								Icon(
-									imageVector = if (isExcluded) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-									contentDescription = t.excludeAppsChip,
-									tint = if (isExcluded) accent else ShieldAmber,
-									modifier = Modifier.size(18.dp),
-								)
+								if (storm.appPkg.isNotEmpty() && aFilter.appPkg.isEmpty()) {
+									IconButton(
+										onClick = { vm.toggleAnalyticsExcludedApp(storm.appPkg) },
+										modifier = Modifier.size(32.dp),
+									) {
+										Icon(
+											imageVector = if (isExcluded) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+											contentDescription = t.excludeAppsChip,
+											tint = if (isExcluded) accent else ShieldAmber,
+											modifier = Modifier.size(18.dp),
+										)
+									}
+								}
 							}
 						}
 					}
@@ -554,7 +596,21 @@ fun AnalyticsScreen(
 
 		Spacer(Modifier.height(16.dp))
 
-		SectionContainer(title = t.topAppsTitle) {
+		SectionContainer(
+			title = if (activeSliceLabel.isNotEmpty()) "${t.topAppsTitle} • $activeSliceLabel" else t.topAppsTitle,
+			trailing = if (isTimeSliceActive) {
+				{
+					IconButton(
+						onClick = { vm.updateAnalyticsFilter { it.copy(selectedHourEpoch = null, selectedDayEpoch = null) } },
+						modifier = Modifier.size(28.dp),
+					) {
+						Icon(Icons.Default.Close, contentDescription = m.clearButton, modifier = Modifier.size(16.dp))
+					}
+				}
+			} else {
+				null
+			},
+		) {
 			if (topApps.isEmpty()) {
 				Text(
 					text = t.topAppsEmpty,
@@ -735,7 +791,7 @@ fun AnalyticsScreen(
 		Spacer(Modifier.height(16.dp))
 
 		SectionContainer(
-			title = t.topDomainsTitle,
+			title = if (activeSliceLabel.isNotEmpty()) "${t.topDomainsTitle} • $activeSliceLabel" else t.topDomainsTitle,
 			trailing = {
 				Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
 					FilterChip(
@@ -1009,6 +1065,8 @@ private fun DailyStackedBarChart(
 	blockedColor: Color,
 	allowedColor: Color,
 	fmt: NumberFormat,
+	selectedDayEpoch: Long?,
+	onSelectDayEpoch: (Long?) -> Unit,
 ) {
 	val s = tr()
 	val t = s.tools
@@ -1027,7 +1085,9 @@ private fun DailyStackedBarChart(
 	val highlightSlotColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
 	val dateFmt = remember { SimpleDateFormat("dd MMM", Locale.getDefault()) }
 
-	var selectedIdx by remember(startDay, daysCount) { mutableStateOf<Int?>(null) }
+	val selectedIdx = remember(selectedDayEpoch, series) {
+		if (selectedDayEpoch == null) null else series.indexOfFirst { it.dayEpoch == selectedDayEpoch }.takeIf { it >= 0 }
+	}
 
 	val axisTickIndices = remember(daysCount) {
 		if (daysCount <= 7) listOf(0, 2, 4, 6) else listOf(0, 6, 12, 18, 24, 29)
@@ -1093,7 +1153,7 @@ private fun DailyStackedBarChart(
 					)
 				}
 				IconButton(
-					onClick = { selectedIdx = null },
+					onClick = { onSelectDayEpoch(null) },
 					modifier = Modifier.size(26.dp),
 				) {
 					Icon(Icons.Default.Close, contentDescription = m.close, modifier = Modifier.size(15.dp))
@@ -1113,18 +1173,21 @@ private fun DailyStackedBarChart(
 			modifier = Modifier
 				.fillMaxWidth()
 				.height(126.dp)
-				.pointerInput(series) {
+				.pointerInput(series, selectedDayEpoch) {
 					detectTapGestures { offset ->
 						val slotW = (size.width.toFloat() / series.size.toFloat()).coerceAtLeast(1f)
 						val idx = (offset.x / slotW).toInt().coerceIn(0, series.lastIndex)
-						selectedIdx = if (selectedIdx == idx) null else idx
+						val nextEpoch = series[idx].dayEpoch
+						onSelectDayEpoch(if (selectedDayEpoch == nextEpoch) null else nextEpoch)
 					}
 				}
-				.pointerInput(series) {
+				.pointerInput(series, selectedDayEpoch) {
 					detectHorizontalDragGestures { change, _ ->
 						val slotW = (size.width.toFloat() / series.size.toFloat()).coerceAtLeast(1f)
 						val idx = (change.position.x / slotW).toInt().coerceIn(0, series.lastIndex)
-						selectedIdx = idx
+						val nextEpoch = series[idx].dayEpoch
+						if (selectedDayEpoch != nextEpoch)
+							onSelectDayEpoch(nextEpoch)
 					}
 				},
 		) {
@@ -1331,6 +1394,8 @@ private fun HourlyStackedBarChart(
 	blockedColor: Color,
 	allowedColor: Color,
 	fmt: NumberFormat,
+	selectedHourEpoch: Long?,
+	onSelectHourEpoch: (Long?) -> Unit,
 ) {
 	val s = tr()
 	val t = s.tools
@@ -1348,7 +1413,9 @@ private fun HourlyStackedBarChart(
 	val emptyBarColor = MaterialTheme.colorScheme.outline
 	val highlightSlotColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
 
-	var selectedIdx by remember(startHour) { mutableStateOf<Int?>(null) }
+	val selectedIdx = remember(selectedHourEpoch, series) {
+		if (selectedHourEpoch == null) null else series.indexOfFirst { it.hourEpoch == selectedHourEpoch }.takeIf { it >= 0 }
+	}
 
 	val axisTickIndices = remember { listOf(0, 4, 8, 12, 16, 20, 23) }
 	val axisLabels = remember(series) {
@@ -1418,7 +1485,7 @@ private fun HourlyStackedBarChart(
 					contentDescription = m.close,
 					modifier = Modifier
 						.size(16.dp)
-						.clickable { selectedIdx = null },
+						.clickable { onSelectHourEpoch(null) },
 					tint = MaterialTheme.colorScheme.onSurfaceVariant,
 				)
 			}
@@ -1436,24 +1503,28 @@ private fun HourlyStackedBarChart(
 			modifier = Modifier
 				.fillMaxWidth()
 				.height(140.dp)
-				.pointerInput(series) {
+				.pointerInput(series, selectedHourEpoch) {
 					fun xToIndex(x: Float): Int {
 						val slotW = (size.width / series.size.toFloat()).coerceAtLeast(1f)
 						return (x / slotW).toInt().coerceIn(0, series.lastIndex)
 					}
 					detectTapGestures { offset ->
 						val idx = xToIndex(offset.x)
-						selectedIdx = if (selectedIdx == idx) null else idx
+						val nextEpoch = series[idx].hourEpoch
+						onSelectHourEpoch(if (selectedHourEpoch == nextEpoch) null else nextEpoch)
 					}
 				}
-				.pointerInput(series) {
+				.pointerInput(series, selectedHourEpoch) {
 					fun xToIndex(x: Float): Int {
 						val slotW = (size.width / series.size.toFloat()).coerceAtLeast(1f)
 						return (x / slotW).toInt().coerceIn(0, series.lastIndex)
 					}
 					detectHorizontalDragGestures { change, _ ->
 						change.consume()
-						selectedIdx = xToIndex(change.position.x)
+						val idx = xToIndex(change.position.x)
+						val nextEpoch = series[idx].hourEpoch
+						if (selectedHourEpoch != nextEpoch)
+							onSelectHourEpoch(nextEpoch)
 					}
 				},
 		) {

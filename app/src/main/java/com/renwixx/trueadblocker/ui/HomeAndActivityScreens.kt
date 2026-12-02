@@ -1626,12 +1626,31 @@ private fun ActivityDetailSheet(
 	val s = tr()
 	val m = s.main
 	val accent = MaterialTheme.colorScheme.primary
+	val cfg by vm.config.collectAsState()
+	val labelRev by vm.labelRevision.collectAsState()
 	val liveVerdict = remember(entry.target, entry.isRoute, entry.appPkg, rulesRev) {
 		vm.evaluateLive(entry.target, entry.isRoute, entry.appPkg)
 	}
 	val isNowBlocked = liveVerdict.isBlocked || (liveVerdict.matchedRule.isEmpty() && entry.isBlocked)
 	val isCustomNow = liveVerdict.ruleSource.startsWith("Custom Rule")
-	val sourceDisplay = TranslationManager.localizeRuleSource(vm.appLabelFast(entry.appPkg), s)
+	val senderApps by produceState(
+		initialValue = listOfNotNull(entry.appPkg.takeIf { it.isNotBlank() }),
+		entry.target,
+		entry.appPkg,
+	) {
+		value = vm.getAppsForTarget(entry.target, entry.appPkg)
+	}
+	val sourceDisplay = remember(senderApps, labelRev, s) {
+		senderApps
+			.map { pkg -> TranslationManager.localizeRuleSource(vm.appNameOnlyFast(pkg), s) }
+			.filter { it.isNotBlank() }
+			.distinct()
+			.joinToString(", ")
+	}
+	val isHttpsDecryptedApp = cfg.isHttpsFiltering && (
+		(entry.appPkg.isNotEmpty() && cfg.httpsInspectedApps.contains(entry.appPkg)) ||
+			senderApps.any { cfg.httpsInspectedApps.contains(it) }
+		)
 
 	val parsedStoredSource = if (entry.matchedRule.contains(" • ")) {
 		entry.matchedRule.substringBefore(" • ")
@@ -1706,31 +1725,36 @@ private fun ActivityDetailSheet(
 		Text(m.detailActions, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
 		Spacer(Modifier.height(6.dp))
 
-		ActionRowItem(
-			icon = Icons.Default.AutoFixHigh,
-			tint = ShieldAmber,
-			label = m.detailInspectElements,
-			onClick = onOpenElementInspector,
-		)
+		if (isHttpsDecryptedApp) {
+			ActionRowItem(
+				icon = Icons.Default.AutoFixHigh,
+				tint = ShieldAmber,
+				label = m.detailInspectElements,
+				onClick = onOpenElementInspector,
+			)
+		}
 
-		ActionRowItem(
-			icon = Icons.Default.Block,
-			tint = ShieldRed,
-			label = if (isNowBlocked && isCustomNow) m.detailAddedBlocked else m.detailAddBlocked,
-			onClick = onQuickBlock,
-		)
-		ActionRowItem(
-			icon = Icons.Default.Apps,
-			tint = ShieldRed,
-			label = m.detailBlockForApps,
-			onClick = onOpenPerAppBlock,
-		)
-		ActionRowItem(
-			icon = Icons.Default.Shield,
-			tint = ShieldGreen,
-			label = if (!isNowBlocked && isCustomNow) m.detailAddedAllowed else m.detailAddAllowed,
-			onClick = onQuickAllow,
-		)
+		if (!isNowBlocked) {
+			ActionRowItem(
+				icon = Icons.Default.Block,
+				tint = ShieldRed,
+				label = m.detailAddBlocked,
+				onClick = onQuickBlock,
+			)
+			ActionRowItem(
+				icon = Icons.Default.Apps,
+				tint = ShieldRed,
+				label = m.detailBlockForApps,
+				onClick = onOpenPerAppBlock,
+			)
+		} else {
+			ActionRowItem(
+				icon = Icons.Default.Shield,
+				tint = ShieldGreen,
+				label = m.detailAddAllowed,
+				onClick = onQuickAllow,
+			)
+		}
 		ActionRowItem(
 			icon = Icons.Default.Edit,
 			tint = accent,
