@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,6 +70,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -83,12 +85,21 @@ import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.paging.LoadState
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -655,6 +666,7 @@ fun ActivityScreen(vm: MainViewModel) {
 	val filter by vm.activityFilter.collectAsState()
 	val rulesRev by vm.rulesRevision.collectAsState()
 	val labelRev by vm.labelRevision.collectAsState()
+	val totalReq by vm.totalRequests.collectAsState()
 	val loggedApps by vm.loggedApps.collectAsState()
 	val installedApps by vm.installedApps.collectAsState()
 	val aggItems = vm.pagedAggregated.collectAsLazyPagingItems()
@@ -663,7 +675,27 @@ fun ActivityScreen(vm: MainViewModel) {
 	val accent = MaterialTheme.colorScheme.primary
 	val ctx = LocalContext.current
 	val haptics = LocalHapticFeedback.current
+	val lifecycleOwner = LocalLifecycleOwner.current
 	val nowMs = System.currentTimeMillis()
+
+	val rawListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+	val domainListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+	val aggListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+
+	var isResumed by remember {
+		mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+	}
+	DisposableEffect(lifecycleOwner) {
+		val obs = LifecycleEventObserver { _, event ->
+			when (event) {
+				Lifecycle.Event.ON_RESUME -> isResumed = true
+				Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> isResumed = false
+				else -> {}
+			}
+		}
+		lifecycleOwner.lifecycle.addObserver(obs)
+		onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+	}
 
 	val s = tr()
 	val m = s.main
@@ -688,6 +720,40 @@ fun ActivityScreen(vm: MainViewModel) {
 		!isShowingRawList &&
 		filter.isGroupHttpsByDomain &&
 		filter.selectedHttpsDomain.isEmpty()
+
+	val activeListState = when {
+		isShowingRawList -> rawListState
+		isShowingHttpsDomainList -> domainListState
+		else -> aggListState
+	}
+	val filterScrollKey = "${filter.viewMode}|${filter.blockFilter}|${filter.appPkgFilter}|${filter.query}|${filter.isTopSort}|${filter.responseTypeFilter}|${filter.customFileExt}|${filter.selectedHttpsDomain}|${filter.isGroupHttpsByDomain}|${filter.isHttpsLiveStream}"
+	var lastFilterScrollKey by rememberSaveable { mutableStateOf(filterScrollKey) }
+	LaunchedEffect(filterScrollKey) {
+		if (lastFilterScrollKey != filterScrollKey) {
+			lastFilterScrollKey = filterScrollKey
+			activeListState.scrollToItem(0)
+		}
+	}
+	val isAtTop by remember(activeListState) {
+		derivedStateOf {
+			activeListState.firstVisibleItemIndex == 0 && activeListState.firstVisibleItemScrollOffset == 0
+		}
+	}
+	var lastSyncedReq by remember { mutableStateOf(totalReq) }
+	// Refresh live traffic ONLY while resumed and pinned to the top so scrolled lists never jump
+	LaunchedEffect(totalReq, isResumed, isAtTop, isShowingRawList, isShowingHttpsDomainList) {
+		if (!isResumed || !isAtTop || totalReq == lastSyncedReq)
+			return@LaunchedEffect
+		delay(1200L)
+		if (!isResumed || !isAtTop)
+			return@LaunchedEffect
+		lastSyncedReq = totalReq
+		when {
+			isShowingRawList -> rawItems.refresh()
+			isShowingHttpsDomainList -> domainItems.refresh()
+			else -> aggItems.refresh()
+		}
+	}
 
 	BackHandler(enabled = filter.viewMode == ACTIVITY_MODE_HTTPS_URLS && filter.selectedHttpsDomain.isNotEmpty()) {
 		vm.updateActivityFilter { it.copy(selectedHttpsDomain = "") }
@@ -843,6 +909,25 @@ fun ActivityScreen(vm: MainViewModel) {
 				label = { Text(activeAppLabel, fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
 			)
 
+			FilterChip(
+				selected = filter.blockFilter == 1,
+				onClick = { vm.updateActivityFilter { it.copy(blockFilter = if (it.blockFilter == 1) -1 else 1) } },
+				label = { Text(m.filterBlocked, fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
+				colors = FilterChipDefaults.filterChipColors(
+					selectedContainerColor = ShieldRed.copy(alpha = 0.22f),
+					selectedLabelColor = ShieldRed,
+				),
+			)
+			FilterChip(
+				selected = filter.blockFilter == 0,
+				onClick = { vm.updateActivityFilter { it.copy(blockFilter = if (it.blockFilter == 0) -1 else 0) } },
+				label = { Text(m.filterAllowed, fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
+				colors = FilterChipDefaults.filterChipColors(
+					selectedContainerColor = ShieldGreen.copy(alpha = 0.22f),
+					selectedLabelColor = ShieldGreen,
+				),
+			)
+
 			if (!isShowingRawList) {
 				FilterChip(
 					selected = !filter.isTopSort,
@@ -939,10 +1024,9 @@ fun ActivityScreen(vm: MainViewModel) {
 		) { modeKey ->
 			when {
 				modeKey == "raw" -> {
-					if (rawItems.itemCount == 0) {
-						EmptyTrafficPlaceholder(isHttpsTab = filter.viewMode == ACTIVITY_MODE_HTTPS_URLS)
-					} else {
+					Box(modifier = Modifier.fillMaxSize()) {
 						LazyColumn(
+							state = rawListState,
 							modifier = Modifier.fillMaxSize(),
 							contentPadding = PaddingValues(vertical = 2.dp),
 						) {
@@ -989,13 +1073,14 @@ fun ActivityScreen(vm: MainViewModel) {
 								HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
 							}
 						}
+						if (rawItems.itemCount == 0 && rawItems.loadState.refresh is LoadState.NotLoading)
+							EmptyTrafficPlaceholder(isHttpsTab = filter.viewMode == ACTIVITY_MODE_HTTPS_URLS)
 					}
 				}
 				modeKey == "domains" -> {
-					if (domainItems.itemCount == 0) {
-						EmptyTrafficPlaceholder(isHttpsTab = true)
-					} else {
+					Box(modifier = Modifier.fillMaxSize()) {
 						LazyColumn(
+							state = domainListState,
 							modifier = Modifier.fillMaxSize(),
 							contentPadding = PaddingValues(vertical = 2.dp),
 						) {
@@ -1016,13 +1101,14 @@ fun ActivityScreen(vm: MainViewModel) {
 								HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
 							}
 						}
+						if (domainItems.itemCount == 0 && domainItems.loadState.refresh is LoadState.NotLoading)
+							EmptyTrafficPlaceholder(isHttpsTab = true)
 					}
 				}
 				else -> {
-					if (aggItems.itemCount == 0) {
-						EmptyTrafficPlaceholder(isHttpsTab = filter.viewMode == ACTIVITY_MODE_HTTPS_URLS)
-					} else {
+					Box(modifier = Modifier.fillMaxSize()) {
 						LazyColumn(
+							state = aggListState,
 							modifier = Modifier.fillMaxSize(),
 							contentPadding = PaddingValues(vertical = 2.dp),
 						) {
@@ -1069,6 +1155,8 @@ fun ActivityScreen(vm: MainViewModel) {
 								HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
 							}
 						}
+						if (aggItems.itemCount == 0 && aggItems.loadState.refresh is LoadState.NotLoading)
+							EmptyTrafficPlaceholder(isHttpsTab = filter.viewMode == ACTIVITY_MODE_HTTPS_URLS)
 					}
 				}
 			}

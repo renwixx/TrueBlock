@@ -15,6 +15,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
+import androidx.paging.PagingSource
+import androidx.paging.PagingState
 import androidx.paging.cachedIn
 import com.renwixx.trueadblocker.BlockerApp
 import com.renwixx.trueadblocker.data.AggregatedLog
@@ -267,7 +269,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			checkForUpdates(isSilent = true)
 	}
 
-	val pagedAggregated: Flow<PagingData<AggregatedLog>> = _activityFilter
+	private class SnapshotOffsetPagingSource<T : Any>(
+		private val loader: suspend (limit: Int, offset: Int) -> List<T>,
+	) : PagingSource<Int, T>() {
+		override fun getRefreshKey(state: PagingState<Int, T>): Int? {
+			val anchor = state.anchorPosition ?: return null
+			val page = state.closestPageToPosition(anchor) ?: return null
+			return page.prevKey?.plus(state.config.pageSize) ?: page.nextKey?.minus(state.config.pageSize)
+		}
+
+		override suspend fun load(params: LoadParams<Int>): LoadResult<Int, T> {
+			val offset = (params.key ?: 0).coerceAtLeast(0)
+			val limit = params.loadSize
+			return try {
+				val items = loader(limit, offset)
+				LoadResult.Page(
+					data = items,
+					prevKey = if (offset == 0) null else (offset - limit).coerceAtLeast(0),
+					nextKey = if (items.size < limit) null else offset + items.size,
+				)
+			} catch (t: Throwable) {
+				LoadResult.Error(t)
+			}
+		}
+	}
+
+	private val _activityResetTick = MutableStateFlow(0L)
+
+	val pagedAggregated: Flow<PagingData<AggregatedLog>> = combine(_activityFilter, _activityResetTick) { f, _ -> f }
 		.flatMapLatest { f ->
 			val routeMode = if (f.viewMode == ACTIVITY_MODE_HTTPS_URLS) 1 else 0
 			val safeQuery = escapeSqlLike(f.query.trim())
@@ -275,40 +304,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			val extF = if (typeF == "file") escapeSqlLike(f.customFileExt.trim().lowercase().removePrefix(".")) else ""
 			val hostF = if (f.viewMode == ACTIVITY_MODE_HTTPS_URLS && f.isGroupHttpsByDomain) f.selectedHttpsDomain else ""
 			Pager(_pagingCfg) {
-				if (f.isTopSort) {
-					_db.trafficDao().pageTop(safeQuery, f.blockFilter, routeMode, f.appPkgFilter, typeF, extF, hostF)
-				} else {
-					_db.trafficDao().pageRecent(safeQuery, f.blockFilter, routeMode, f.appPkgFilter, typeF, extF, hostF)
+				SnapshotOffsetPagingSource { limit, offset ->
+					if (f.isTopSort) {
+						_db.trafficDao().queryPageTop(safeQuery, f.blockFilter, routeMode, f.appPkgFilter, typeF, extF, hostF, limit, offset)
+					} else {
+						_db.trafficDao().queryPageRecent(safeQuery, f.blockFilter, routeMode, f.appPkgFilter, typeF, extF, hostF, limit, offset)
+					}
 				}
 			}.flow
 		}
 		.cachedIn(viewModelScope)
 
-	val pagedHttpsDomains: Flow<PagingData<HttpsDomainGroup>> = _activityFilter
+	val pagedHttpsDomains: Flow<PagingData<HttpsDomainGroup>> = combine(_activityFilter, _activityResetTick) { f, _ -> f }
 		.flatMapLatest { f ->
 			val safeQuery = escapeSqlLike(f.query.trim())
 			val extF = if (f.responseTypeFilter == "file") escapeSqlLike(f.customFileExt.trim().lowercase().removePrefix(".")) else ""
 			Pager(_pagingCfg) {
-				_db.trafficDao().pageHttpsDomains(
-					q = safeQuery,
-					blockFilter = f.blockFilter,
-					appPkg = f.appPkgFilter,
-					typeFilter = f.responseTypeFilter,
-					customExt = extF,
-					isTopSort = if (f.isTopSort) 1 else 0,
-				)
+				SnapshotOffsetPagingSource { limit, offset ->
+					_db.trafficDao().queryPageHttpsDomains(
+						q = safeQuery,
+						blockFilter = f.blockFilter,
+						appPkg = f.appPkgFilter,
+						typeFilter = f.responseTypeFilter,
+						customExt = extF,
+						isTopSort = if (f.isTopSort) 1 else 0,
+						limit = limit,
+						offset = offset,
+					)
+				}
 			}.flow
 		}
 		.cachedIn(viewModelScope)
 
-	val pagedRaw: Flow<PagingData<RawLog>> = _activityFilter
+	val pagedRaw: Flow<PagingData<RawLog>> = combine(_activityFilter, _activityResetTick) { f, _ -> f }
 		.flatMapLatest { f ->
 			val routesFlag = if (f.viewMode == ACTIVITY_MODE_HTTPS_URLS) 1 else 0
 			val safeQuery = escapeSqlLike(f.query.trim())
 			val typeF = if (f.viewMode == ACTIVITY_MODE_HTTPS_URLS) f.responseTypeFilter else ""
 			val extF = if (typeF == "file") escapeSqlLike(f.customFileExt.trim().lowercase().removePrefix(".")) else ""
 			Pager(_pagingCfg) {
-				_db.trafficDao().pageRaw(safeQuery, f.blockFilter, routesFlag, f.appPkgFilter, typeF, extF)
+				var snapshotMaxId = -1L
+				SnapshotOffsetPagingSource { limit, offset ->
+					if (snapshotMaxId < 0L)
+						snapshotMaxId = _db.trafficDao().getMaxRawId()
+					if (snapshotMaxId <= 0L) {
+						emptyList()
+					} else {
+						_db.trafficDao().queryPageRaw(safeQuery, f.blockFilter, routesFlag, f.appPkgFilter, typeF, extF, snapshotMaxId, limit, offset)
+					}
+				}
 			}.flow
 		}
 		.cachedIn(viewModelScope)
@@ -697,6 +741,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	fun clearTrafficLogs() {
 		viewModelScope.launch(Dispatchers.IO) {
 			_app.traffic.clearAll()
+			_activityResetTick.value = _activityResetTick.value + 1L
 			refreshAnalytics()
 			postMessage(currentStrings().sys.msgHistoryCleared)
 		}

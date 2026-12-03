@@ -429,6 +429,140 @@ interface TrafficDao {
 	@Query("SELECT appPkg FROM app_traffic_stats WHERE appPkg != '' ORDER BY totalHits DESC LIMIT 200")
 	fun observeLoggedAppPackages(): Flow<List<String>>
 
+	@Query(
+		"""
+		SELECT * FROM traffic_agg
+		WHERE (:blockFilter = -1 OR (:blockFilter = 2 AND isBlocked = 0 AND isModified = 1) OR (:blockFilter IN (0, 1) AND isBlocked = :blockFilter))
+		AND (:routeMode = -1 OR isRoute = :routeMode)
+		AND (:appPkg = '' OR lastApp = :appPkg)
+		AND (:hostFilter = '' OR host = :hostFilter)
+		AND (
+			:typeFilter = ''
+			OR (:typeFilter IN ('image', 'video', 'audio') AND contentType = :typeFilter)
+			OR (:typeFilter = 'default' AND (contentType = 'default' OR (contentType = '' AND fileExt = '')))
+			OR (:typeFilter = 'file' AND :customExt = '' AND contentType = 'file')
+			OR (:typeFilter = 'file' AND :customExt != '' AND (fileExt = :customExt OR lower(target) LIKE '%.' || :customExt || '%' ESCAPE '\'))
+		)
+		AND (:q = '' OR target LIKE '%' || :q || '%' ESCAPE '\')
+		ORDER BY lastSeen DESC
+		LIMIT :limit OFFSET :offset
+		"""
+	)
+	suspend fun queryPageRecent(
+		q: String,
+		blockFilter: Int,
+		routeMode: Int,
+		appPkg: String = "",
+		typeFilter: String = "",
+		customExt: String = "",
+		hostFilter: String = "",
+		limit: Int,
+		offset: Int,
+	): List<AggregatedLog>
+
+	@Query(
+		"""
+		SELECT * FROM traffic_agg
+		WHERE (:blockFilter = -1 OR (:blockFilter = 2 AND isBlocked = 0 AND isModified = 1) OR (:blockFilter IN (0, 1) AND isBlocked = :blockFilter))
+		AND (:routeMode = -1 OR isRoute = :routeMode)
+		AND (:appPkg = '' OR lastApp = :appPkg)
+		AND (:hostFilter = '' OR host = :hostFilter)
+		AND (
+			:typeFilter = ''
+			OR (:typeFilter IN ('image', 'video', 'audio') AND contentType = :typeFilter)
+			OR (:typeFilter = 'default' AND (contentType = 'default' OR (contentType = '' AND fileExt = '')))
+			OR (:typeFilter = 'file' AND :customExt = '' AND contentType = 'file')
+			OR (:typeFilter = 'file' AND :customExt != '' AND (fileExt = :customExt OR lower(target) LIKE '%.' || :customExt || '%' ESCAPE '\'))
+		)
+		AND (:q = '' OR target LIKE '%' || :q || '%' ESCAPE '\')
+		ORDER BY hitCount DESC, lastSeen DESC
+		LIMIT :limit OFFSET :offset
+		"""
+	)
+	suspend fun queryPageTop(
+		q: String,
+		blockFilter: Int,
+		routeMode: Int,
+		appPkg: String = "",
+		typeFilter: String = "",
+		customExt: String = "",
+		hostFilter: String = "",
+		limit: Int,
+		offset: Int,
+	): List<AggregatedLog>
+
+	@Query(
+		"""
+		SELECT
+			host AS host,
+			COUNT(*) AS routeCount,
+			SUM(hitCount) AS totalHits,
+			SUM(blockedHits) AS blockedHits,
+			MAX(lastSeen) AS lastSeen,
+			MAX(lastApp) AS lastApp
+		FROM traffic_agg
+		WHERE isRoute = 1
+		AND host != ''
+		AND (:blockFilter = -1 OR (:blockFilter = 2 AND isBlocked = 0 AND isModified = 1) OR (:blockFilter IN (0, 1) AND isBlocked = :blockFilter))
+		AND (:appPkg = '' OR lastApp = :appPkg)
+		AND (
+			:typeFilter = ''
+			OR (:typeFilter IN ('image', 'video', 'audio') AND contentType = :typeFilter)
+			OR (:typeFilter = 'default' AND (contentType = 'default' OR (contentType = '' AND fileExt = '')))
+			OR (:typeFilter = 'file' AND :customExt = '' AND contentType = 'file')
+			OR (:typeFilter = 'file' AND :customExt != '' AND (fileExt = :customExt OR lower(target) LIKE '%.' || :customExt || '%' ESCAPE '\'))
+		)
+		AND (:q = '' OR target LIKE '%' || :q || '%' ESCAPE '\')
+		GROUP BY host
+		ORDER BY CASE WHEN :isTopSort = 1 THEN SUM(hitCount) ELSE MAX(lastSeen) END DESC
+		LIMIT :limit OFFSET :offset
+		"""
+	)
+	suspend fun queryPageHttpsDomains(
+		q: String,
+		blockFilter: Int,
+		appPkg: String,
+		typeFilter: String,
+		customExt: String,
+		isTopSort: Int,
+		limit: Int,
+		offset: Int,
+	): List<HttpsDomainGroup>
+
+	@Query("SELECT COALESCE(MAX(id), 0) FROM traffic_raw")
+	suspend fun getMaxRawId(): Long
+
+	@Query(
+		"""
+		SELECT * FROM traffic_raw
+		WHERE id <= :maxId
+		AND (:blockFilter = -1 OR (:blockFilter = 2 AND isBlocked = 0 AND isModified = 1) OR (:blockFilter IN (0, 1) AND isBlocked = :blockFilter))
+		AND (:isRoutesOnly = 0 OR target LIKE '%/%')
+		AND (:appPkg = '' OR appPkg = :appPkg)
+		AND (
+			:typeFilter = ''
+			OR (:typeFilter IN ('image', 'video', 'audio') AND contentType = :typeFilter)
+			OR (:typeFilter = 'default' AND (contentType = 'default' OR (contentType = '' AND fileExt = '')))
+			OR (:typeFilter = 'file' AND :customExt = '' AND contentType = 'file')
+			OR (:typeFilter = 'file' AND :customExt != '' AND (fileExt = :customExt OR lower(target) LIKE '%.' || :customExt || '%' ESCAPE '\'))
+		)
+		AND (:q = '' OR target LIKE '%' || :q || '%' ESCAPE '\' OR appPkg LIKE '%' || :q || '%' ESCAPE '\')
+		ORDER BY id DESC
+		LIMIT :limit OFFSET :offset
+		"""
+	)
+	suspend fun queryPageRaw(
+		q: String,
+		blockFilter: Int,
+		isRoutesOnly: Int = 0,
+		appPkg: String = "",
+		typeFilter: String = "",
+		customExt: String = "",
+		maxId: Long,
+		limit: Int,
+		offset: Int,
+	): List<RawLog>
+
 	@Query("SELECT * FROM traffic_agg WHERE target = :target LIMIT 1")
 	suspend fun getAggByTarget(target: String): AggregatedLog?
 

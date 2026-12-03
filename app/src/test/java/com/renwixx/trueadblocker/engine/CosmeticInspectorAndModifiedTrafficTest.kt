@@ -595,4 +595,43 @@ class CosmeticInspectorAndModifiedTrafficTest {
 		assertEquals(1, sourcesA.size)
 		assertEquals(2L, sourcesA[0].blockedHits)
 	}
+
+	@Test
+	fun snapshotPagingQueriesFilterBlockedAllowedAndPinRawMaxId() = runBlocking {
+		val dao = db.trafficDao()
+		val now = System.currentTimeMillis()
+
+		dao.upsertAgg("blocked.one.test", true, false, 3L, 3L, 0L, 0L, now - 3000L, now - 3000L, "com.app.a", "HaGeZi", "blocked.one.test", "", "")
+		dao.upsertAgg("allowed.one.test", false, false, 2L, 0L, 2L, 0L, now - 2000L, now - 2000L, "com.app.a", "", "allowed.one.test", "", "")
+		dao.upsertAgg("blocked.route.test/ad", true, true, 1L, 1L, 0L, 0L, now - 1000L, now - 1000L, "com.app.a", "EasyList", "blocked.route.test", "", "")
+
+		val blockedDomains = dao.queryPageRecent(q = "", blockFilter = 1, routeMode = 0, limit = 20, offset = 0)
+		assertEquals(listOf("blocked.one.test"), blockedDomains.map { it.target })
+
+		val allowedDomains = dao.queryPageRecent(q = "", blockFilter = 0, routeMode = 0, limit = 20, offset = 0)
+		assertEquals(listOf("allowed.one.test"), allowedDomains.map { it.target })
+
+		val blockedRoutes = dao.queryPageRecent(q = "", blockFilter = 1, routeMode = 1, limit = 20, offset = 0)
+		assertEquals(listOf("blocked.route.test/ad"), blockedRoutes.map { it.target })
+
+		// Snapshot maxId prevents newly inserted raw rows from shifting existing pages
+		dao.insertRawBatch(
+			listOf(
+				RawLog(target = "r1.test", host = "r1.test", proto = "DNS", isBlocked = true, appPkg = "com.app.a", matchedRule = "H", ts = now - 3000L),
+				RawLog(target = "r2.test", host = "r2.test", proto = "DNS", isBlocked = false, appPkg = "com.app.a", matchedRule = "", ts = now - 2000L),
+			)
+		)
+		val snapMaxId = dao.getMaxRawId()
+		dao.insertRawBatch(
+			listOf(
+				RawLog(target = "r3.new.test", host = "r3.new.test", proto = "DNS", isBlocked = true, appPkg = "com.app.a", matchedRule = "H", ts = now),
+			)
+		)
+
+		val pinnedRaw = dao.queryPageRaw(q = "", blockFilter = -1, isRoutesOnly = 0, maxId = snapMaxId, limit = 10, offset = 0)
+		assertEquals(listOf("r2.test", "r1.test"), pinnedRaw.map { it.target })
+
+		val pinnedRawBlocked = dao.queryPageRaw(q = "", blockFilter = 1, isRoutesOnly = 0, maxId = snapMaxId, limit = 10, offset = 0)
+		assertEquals(listOf("r1.test"), pinnedRawBlocked.map { it.target })
+	}
 }
