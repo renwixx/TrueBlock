@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -118,6 +119,8 @@ import com.renwixx.trueadblocker.data.THEME_OLED
 import com.renwixx.trueadblocker.engine.GitHubRepoItem
 import com.renwixx.trueadblocker.net.AdBlockVpnService
 import com.renwixx.trueadblocker.net.UpdateUiState
+import com.renwixx.trueadblocker.ui.theme.LocalMutedTextColor
+import com.renwixx.trueadblocker.ui.theme.MonoTabular
 import com.renwixx.trueadblocker.ui.theme.ShieldAmber
 import com.renwixx.trueadblocker.ui.theme.ShieldGreen
 import com.renwixx.trueadblocker.ui.theme.ShieldRed
@@ -158,8 +161,8 @@ fun ScreenHeader(
 		}
 		Text(
 			text = title,
-			fontSize = 22.sp,
-			fontWeight = FontWeight.Bold,
+			fontSize = 20.sp,
+			fontWeight = FontWeight.SemiBold,
 			maxLines = 1,
 			overflow = TextOverflow.Ellipsis,
 			modifier = Modifier.weight(1f),
@@ -324,29 +327,29 @@ private fun HubCardRow(
 		verticalAlignment = Alignment.CenterVertically,
 		modifier = Modifier
 			.fillMaxWidth()
-			.padding(vertical = 6.dp)
-			.clip(RoundedCornerShape(14.dp))
+			.padding(vertical = 4.dp)
+			.clip(RoundedCornerShape(12.dp))
 			.background(MaterialTheme.colorScheme.surface)
-			.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+			.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
 			.clickable(onClick = onClick)
-			.padding(14.dp),
+			.padding(horizontal = 16.dp, vertical = 12.dp),
 	) {
 		Box(
 			contentAlignment = Alignment.Center,
 			modifier = Modifier
-				.size(46.dp)
-				.clip(RoundedCornerShape(12.dp))
-				.background(accent.copy(alpha = 0.2f)),
+				.size(40.dp)
+				.clip(RoundedCornerShape(8.dp))
+				.background(MaterialTheme.colorScheme.surfaceVariant),
 		) {
-			Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
+			Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
 		}
-		Spacer(Modifier.width(14.dp))
+		Spacer(Modifier.width(12.dp))
 		Column(modifier = Modifier.weight(1f)) {
-			Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp)
+			Text(title, fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			Spacer(Modifier.height(2.dp))
-			Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+			Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 		}
-		Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+		Icon(Icons.Default.ChevronRight, contentDescription = null, tint = LocalMutedTextColor.current, modifier = Modifier.size(18.dp))
 	}
 }
 
@@ -1402,12 +1405,23 @@ private fun AppsSubView(
 								Text(appItem.label, fontWeight = FontWeight.Medium, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 								Text(appItem.packageName, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 								if (isTlsRejected) {
-									Text(
-										text = "⚠ ${t.appsHttpsRejected}",
-										fontSize = 11.sp,
-										color = ShieldAmber,
-										fontWeight = FontWeight.Medium,
-									)
+									Row(
+										verticalAlignment = Alignment.CenterVertically,
+										horizontalArrangement = Arrangement.spacedBy(4.dp),
+									) {
+										Icon(
+											imageVector = Icons.Default.WarningAmber,
+											contentDescription = null,
+											tint = ShieldAmber,
+											modifier = Modifier.size(14.dp),
+										)
+										Text(
+											text = t.appsHttpsRejected,
+											fontSize = 11.sp,
+											color = ShieldAmber,
+											fontWeight = FontWeight.Medium,
+										)
+									}
 								} else if (isNonBrowserHttps) {
 									Text(
 										text = t.appsHttpsMayNotTrust,
@@ -1751,7 +1765,7 @@ fun SettingsScreen(
 				.verticalScroll(rememberScrollState())
 				.padding(horizontal = 16.dp, vertical = 4.dp),
 		) {
-			Text(sys.secAppearance, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
+			Text(sys.secAppearance, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 			Spacer(Modifier.height(8.dp))
 
 		Row(
@@ -1762,19 +1776,21 @@ fun SettingsScreen(
 				.background(MaterialTheme.colorScheme.surface)
 				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
 				.clickable { isLanguagePickerOpen = true }
-				.padding(14.dp),
+				.padding(horizontal = 16.dp, vertical = 12.dp),
 		) {
-			Icon(Icons.Default.Language, contentDescription = null, tint = accent)
-			Spacer(Modifier.width(14.dp))
+			Box(contentAlignment = Alignment.Center, modifier = Modifier.size(24.dp)) {
+				Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+			}
+			Spacer(Modifier.width(12.dp))
 			Column(modifier = Modifier.weight(1f)) {
-				Text(sys.languageTitle, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+				Text(sys.languageTitle, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
 				Text(
 					TranslationManager.displayNameFor(cfg.languageCode, s),
 					fontSize = 12.sp,
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
 				)
 			}
-			Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+			Icon(Icons.Default.ChevronRight, contentDescription = null, tint = LocalMutedTextColor.current, modifier = Modifier.size(18.dp))
 		}
 
 		Spacer(Modifier.height(8.dp))
@@ -1786,20 +1802,22 @@ fun SettingsScreen(
 				.background(MaterialTheme.colorScheme.surface)
 				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
 				.clickable { isColorPickerOpen = true }
-				.padding(14.dp),
+				.padding(horizontal = 16.dp, vertical = 12.dp),
 		) {
-			Icon(Icons.Default.Palette, contentDescription = null, tint = accent)
-			Spacer(Modifier.width(14.dp))
+			Box(contentAlignment = Alignment.Center, modifier = Modifier.size(24.dp)) {
+				Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+			}
+			Spacer(Modifier.width(12.dp))
 			Column(modifier = Modifier.weight(1f)) {
-				Text(sys.accentColor, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-				Text("#%06X".format(cfg.accentArgb and 0xFFFFFF), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				Text(sys.accentColor, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
+				Text("#%06X".format(cfg.accentArgb and 0xFFFFFF), style = MonoTabular, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 			}
 			Box(
 				modifier = Modifier
-					.size(28.dp)
+					.size(24.dp)
 					.clip(CircleShape)
 					.background(Color(cfg.accentArgb))
-					.border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
+					.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
 			)
 		}
 
@@ -1810,9 +1828,9 @@ fun SettingsScreen(
 				.clip(RoundedCornerShape(12.dp))
 				.background(MaterialTheme.colorScheme.surface)
 				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-				.padding(14.dp),
+				.padding(horizontal = 16.dp, vertical = 12.dp),
 		) {
-			Text(sys.themeMode, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+			Text(sys.themeMode, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
 			Text(
 				text = sys.themeModeDesc,
 				fontSize = 12.sp,
@@ -1838,8 +1856,8 @@ fun SettingsScreen(
 			}
 		}
 
-		Spacer(Modifier.height(18.dp))
-		Text(sys.secAutomation, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
+		Spacer(Modifier.height(20.dp))
+		Text(sys.secAutomation, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 		Spacer(Modifier.height(8.dp))
 
 		SettingSwitchCard(
@@ -1899,31 +1917,33 @@ fun SettingsScreen(
 			onClick = onOpenEngineConfig,
 		)
 
-		Spacer(Modifier.height(14.dp))
-		Text(sys.secBackup, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
+		Spacer(Modifier.height(20.dp))
+		Text(sys.secBackup, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 		Spacer(Modifier.height(8.dp))
 
-		Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+		Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
 			OutlinedButton(
 				onClick = onExportBackup,
+				shape = RoundedCornerShape(8.dp),
 				modifier = Modifier.weight(1f),
 			) {
 				Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-				Spacer(Modifier.width(6.dp))
+				Spacer(Modifier.width(8.dp))
 				Text(sys.exportBackup, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			}
 			OutlinedButton(
 				onClick = onImportBackup,
+				shape = RoundedCornerShape(8.dp),
 				modifier = Modifier.weight(1f),
 			) {
 				Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-				Spacer(Modifier.width(6.dp))
+				Spacer(Modifier.width(8.dp))
 				Text(sys.importBackup, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			}
 		}
 
-		Spacer(Modifier.height(18.dp))
-		Text(sys.secAbout, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
+		Spacer(Modifier.height(20.dp))
+		Text(sys.secAbout, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 		Spacer(Modifier.height(8.dp))
 
 		Column(
@@ -1932,9 +1952,9 @@ fun SettingsScreen(
 				.clip(RoundedCornerShape(12.dp))
 				.background(MaterialTheme.colorScheme.surface)
 				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-				.padding(14.dp),
+				.padding(16.dp),
 		) {
-			Text("TrueBlock v${BuildConfig.VERSION_NAME} (${sys.aboutBuild} ${BuildConfig.VERSION_CODE})", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+			Text("TrueBlock v${BuildConfig.VERSION_NAME} (${sys.aboutBuild} ${BuildConfig.VERSION_CODE})", style = MonoTabular, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
 			Spacer(Modifier.height(4.dp))
 			Text(
 				text = sys.aboutDesc,
@@ -2180,14 +2200,14 @@ fun SettingSwitchCard(
 			.background(MaterialTheme.colorScheme.surface)
 			.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
 			.clickable { onToggle(!isChecked) }
-			.padding(horizontal = 14.dp, vertical = 12.dp),
+			.padding(horizontal = 16.dp, vertical = 12.dp),
 	) {
 		Column(modifier = Modifier.weight(1f)) {
-			Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+			Text(title, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
 			Spacer(Modifier.height(2.dp))
 			Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 		}
-		Spacer(Modifier.width(10.dp))
+		Spacer(Modifier.width(12.dp))
 		Switch(checked = isChecked, onCheckedChange = onToggle)
 	}
 }

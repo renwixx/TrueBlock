@@ -36,9 +36,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.TouchApp
@@ -422,19 +422,27 @@ fun HttpsModificationInspectorDialog(
 					verticalAlignment = Alignment.CenterVertically,
 					modifier = Modifier
 						.fillMaxWidth()
-						.padding(horizontal = 14.dp, vertical = 10.dp),
+						.padding(horizontal = 16.dp, vertical = 12.dp),
 				) {
-					Icon(
-						imageVector = Icons.Default.AutoFixHigh,
-						contentDescription = null,
-						tint = ShieldAmber,
-						modifier = Modifier.size(22.dp),
-					)
-					Spacer(Modifier.width(10.dp))
+					Box(
+						contentAlignment = Alignment.Center,
+						modifier = Modifier
+							.size(36.dp)
+							.clip(RoundedCornerShape(8.dp))
+							.background(MaterialTheme.colorScheme.surfaceVariant),
+					) {
+						Icon(
+							imageVector = Icons.Default.Code,
+							contentDescription = null,
+							tint = ShieldAmber,
+							modifier = Modifier.size(18.dp),
+						)
+					}
+					Spacer(Modifier.width(12.dp))
 					Column(modifier = Modifier.weight(1f)) {
 						Text(
 							text = m.inspectorTitle,
-							fontWeight = FontWeight.Bold,
+							fontWeight = FontWeight.SemiBold,
 							fontSize = 16.sp,
 							maxLines = 1,
 							overflow = TextOverflow.Ellipsis,
@@ -448,7 +456,7 @@ fun HttpsModificationInspectorDialog(
 						)
 					}
 					IconButton(onClick = onDismiss) {
-						Icon(Icons.Default.Close, contentDescription = m.close)
+						Icon(Icons.Default.Close, contentDescription = m.close, modifier = Modifier.size(20.dp))
 					}
 				}
 

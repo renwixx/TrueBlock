@@ -79,6 +79,7 @@ import com.renwixx.trueadblocker.ui.MainViewModel
 import com.renwixx.trueadblocker.ui.SettingsScreen
 import com.renwixx.trueadblocker.ui.i18n.LocalAppStrings
 import com.renwixx.trueadblocker.ui.i18n.TranslationManager
+import com.renwixx.trueadblocker.ui.theme.AppEaseOut
 import com.renwixx.trueadblocker.ui.theme.TrueAdBlockerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -393,10 +394,10 @@ class MainActivity : ComponentActivity() {
 								val isSubSlide = targetState.tab == 3 && initialState.tab == 3 && targetState.advancedSub != initialState.advancedSub
 								if (isSubSlide) {
 									val dir = if (isBackTransition || targetState.advancedSub == AdvancedSubScreen.HUB) -1 else 1
-									(slideInHorizontally(tween(200)) { it / 6 * dir } + fadeIn(tween(180)))
-										.togetherWith(slideOutHorizontally(tween(160)) { -it / 8 * dir } + fadeOut(tween(140)))
+									(slideInHorizontally(tween(220, easing = AppEaseOut)) { it / 8 * dir } + fadeIn(tween(180, easing = AppEaseOut)))
+										.togetherWith(slideOutHorizontally(tween(180, easing = AppEaseOut)) { -it / 10 * dir } + fadeOut(tween(140, easing = AppEaseOut)))
 								} else {
-									fadeIn(tween(170)).togetherWith(fadeOut(tween(120)))
+									fadeIn(tween(160, easing = AppEaseOut)).togetherWith(fadeOut(tween(120, easing = AppEaseOut)))
 								}
 							},
 							label = "main_nav_transition",

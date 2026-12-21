@@ -9,11 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,14 +42,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -103,15 +101,18 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -126,9 +127,15 @@ import com.renwixx.trueadblocker.ui.i18n.AppStrings
 import com.renwixx.trueadblocker.ui.i18n.ENGLISH_STRINGS
 import com.renwixx.trueadblocker.ui.i18n.TranslationManager
 import com.renwixx.trueadblocker.ui.i18n.tr
+import com.renwixx.trueadblocker.ui.theme.AppEaseOut
+import com.renwixx.trueadblocker.ui.theme.LocalMutedTextColor
+import com.renwixx.trueadblocker.ui.theme.MonoTabular
 import com.renwixx.trueadblocker.ui.theme.ShieldAmber
 import com.renwixx.trueadblocker.ui.theme.ShieldGreen
 import com.renwixx.trueadblocker.ui.theme.ShieldRed
+import com.renwixx.trueadblocker.ui.theme.TabularSans
+import kotlin.math.cos
+import kotlin.math.sin
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -159,31 +166,26 @@ fun HomeScreen(
 	var isMenuOpen by remember { mutableStateOf(false) }
 
 	val isActive = vpn.isRunning && !vpn.isPausedByNetworkRule && !vpn.isSnoozed
-	val pulse = if (isActive) {
-		val inf = rememberInfiniteTransition(label = "ring")
-		val animated by inf.animateFloat(
-			initialValue = 0.96f,
-			targetValue = 1.04f,
-			animationSpec = infiniteRepeatable(
-				animation = tween(2200, easing = FastOutSlowInEasing),
-				repeatMode = RepeatMode.Reverse,
-			),
-			label = "pulse",
-		)
-		animated
-	} else {
-		1f
-	}
+	val mutedColor = LocalMutedTextColor.current
 	val s = tr()
 	val m = s.main
 	val locTransport = TranslationManager.localizeTransport(vpn.activeTransport, s)
+	val statusDotColor by animateColorAsState(
+		targetValue = when {
+			isActive -> ShieldGreen
+			vpn.isSnoozed || vpn.isPausedByNetworkRule -> ShieldAmber
+			else -> mutedColor
+		},
+		animationSpec = tween(180, easing = AppEaseOut),
+		label = "status_dot",
+	)
 	val statusHeadline = when {
 		vpn.isRunning && vpn.isSnoozed -> {
 			val mm = vpn.snoozeRemainingSec / 60
 			val ss = vpn.snoozeRemainingSec % 60
-			"${m.statusSnoozed} (%d:%02d)".format(mm, ss)
+			"${m.statusSnoozed} · %d:%02d".format(mm, ss)
 		}
-		vpn.isRunning && vpn.isPausedByNetworkRule -> "${m.statusPaused} (${locTransport.uppercase()})"
+		vpn.isRunning && vpn.isPausedByNetworkRule -> "${m.statusPaused} · $locTransport"
 		vpn.isRunning -> m.statusActive
 		else -> m.statusDeactivated
 	}
@@ -191,16 +193,56 @@ fun HomeScreen(
 	Column(
 		modifier = Modifier
 			.fillMaxSize()
-			.padding(horizontal = 20.dp, vertical = 10.dp),
+			.padding(horizontal = 20.dp, vertical = 12.dp),
 		horizontalAlignment = Alignment.CenterHorizontally,
 	) {
 		Row(
-			modifier = Modifier.fillMaxWidth(),
-			horizontalArrangement = Arrangement.End,
+			modifier = Modifier
+				.fillMaxWidth()
+				.height(48.dp),
+			verticalAlignment = Alignment.CenterVertically,
 		) {
+			Column(modifier = Modifier.weight(1f)) {
+				Text(
+					text = "TrueBlock",
+					fontSize = 18.sp,
+					fontWeight = FontWeight.SemiBold,
+					color = MaterialTheme.colorScheme.onBackground,
+				)
+				Spacer(Modifier.height(2.dp))
+				Row(
+					verticalAlignment = Alignment.CenterVertically,
+					horizontalArrangement = Arrangement.spacedBy(6.dp),
+				) {
+					Box(
+						modifier = Modifier
+							.size(6.dp)
+							.clip(CircleShape)
+							.background(statusDotColor),
+					)
+					Text(
+						text = statusHeadline,
+						style = TabularSans,
+						fontSize = 12.sp,
+						fontWeight = FontWeight.Medium,
+						color = when {
+							isActive -> MaterialTheme.colorScheme.onSurface
+							vpn.isSnoozed || vpn.isPausedByNetworkRule -> ShieldAmber
+							else -> MaterialTheme.colorScheme.onSurfaceVariant
+						},
+						maxLines = 1,
+						overflow = TextOverflow.Ellipsis,
+					)
+				}
+			}
 			Box {
 				IconButton(onClick = { isMenuOpen = true }) {
-					Icon(Icons.Default.MoreVert, contentDescription = null)
+					Icon(
+						Icons.Default.MoreVert,
+						contentDescription = null,
+						tint = MaterialTheme.colorScheme.onSurfaceVariant,
+						modifier = Modifier.size(20.dp),
+					)
 				}
 				DropdownMenu(
 					expanded = isMenuOpen,
@@ -245,101 +287,110 @@ fun HomeScreen(
 			}
 		}
 
-		Spacer(Modifier.height(6.dp))
-
-		Text(
-			text = "T R U E B L O C K",
-			fontSize = 26.sp,
-			fontWeight = FontWeight.ExtraBold,
-			letterSpacing = 3.sp,
-			color = MaterialTheme.colorScheme.onBackground,
-		)
-		Spacer(Modifier.height(4.dp))
-		Text(
-			text = statusHeadline,
-			fontSize = 14.sp,
-			fontWeight = FontWeight.Bold,
-			letterSpacing = 2.sp,
-			color = when {
-				isActive -> accent
-				vpn.isSnoozed -> ShieldRed
-				else -> MaterialTheme.colorScheme.onSurfaceVariant
-			},
-		)
-
 		Spacer(Modifier.weight(1f))
 
+		val dialInteraction = remember { MutableInteractionSource() }
+		val isDialPressed by dialInteraction.collectIsPressedAsState()
+		val dialScale by animateFloatAsState(
+			targetValue = if (isDialPressed) 0.975f else 1f,
+			animationSpec = tween(140, easing = AppEaseOut),
+			label = "dial_press",
+		)
+		val dialRingColor by animateColorAsState(
+			targetValue = when {
+				isActive -> accent
+				vpn.isSnoozed || vpn.isPausedByNetworkRule -> ShieldAmber
+				else -> MaterialTheme.colorScheme.outline
+			},
+			animationSpec = tween(220, easing = AppEaseOut),
+			label = "dial_ring",
+		)
+		val powerIconTint by animateColorAsState(
+			targetValue = when {
+				isActive -> accent
+				vpn.isSnoozed || vpn.isPausedByNetworkRule -> ShieldAmber
+				else -> MaterialTheme.colorScheme.onSurfaceVariant
+			},
+			animationSpec = tween(200, easing = AppEaseOut),
+			label = "power_tint",
+		)
+
+		// Moment #1: Instrumented Protection Dial (precision ticks, solid status ring, zero glow)
 		Box(
 			contentAlignment = Alignment.Center,
 			modifier = Modifier
-				.size(224.dp)
+				.size(216.dp)
+				.scale(dialScale)
 				.clickable(
-					interactionSource = remember { MutableInteractionSource() },
+					interactionSource = dialInteraction,
 					indication = null,
 					onClick = onToggleVpn,
 				),
 		) {
-			val innerCircleColor = MaterialTheme.colorScheme.surface
-			val inactiveRingColor = MaterialTheme.colorScheme.outline
-			val secondaryRing = Color(
-				red = (accent.red * 0.65f + 0.35f).coerceIn(0f, 1f),
-				green = (accent.green * 0.45f).coerceIn(0f, 1f),
-				blue = (accent.blue * 0.85f + 0.15f).coerceIn(0f, 1f),
-				alpha = 1f,
-			)
+			val innerDiskColor = MaterialTheme.colorScheme.surface
+			val hairlineColor = MaterialTheme.colorScheme.outline
+			val tickMajorColor = if (isActive) accent.copy(alpha = 0.55f) else hairlineColor
+			val tickMinorColor = if (isActive) accent.copy(alpha = 0.24f) else hairlineColor.copy(alpha = 0.55f)
 
 			Canvas(modifier = Modifier.fillMaxSize()) {
-				val baseRadius = (size.minDimension / 2f) - 16.dp.toPx()
-				val r = if (isActive) baseRadius * pulse else baseRadius
-
-				if (isActive) {
-					drawCircle(
-						brush = Brush.radialGradient(
-							colors = listOf(accent.copy(alpha = 0.25f), Color.Transparent),
-							radius = r * 1.2f,
-						),
-						radius = r * 1.18f,
+				val center = Offset(size.width / 2f, size.height / 2f)
+				val outerTickR = (size.minDimension / 2f) - 2.dp.toPx()
+				val tickCount = 36
+				for (i in 0 until tickCount) {
+					val angleRad = Math.toRadians((i * (360.0 / tickCount)) - 90.0)
+					val isMajor = i % 3 == 0
+					val tickLen = if (isMajor) 7.dp.toPx() else 4.dp.toPx()
+					val cosA = cos(angleRad).toFloat()
+					val sinA = sin(angleRad).toFloat()
+					val start = Offset(center.x + (outerTickR - tickLen) * cosA, center.y + (outerTickR - tickLen) * sinA)
+					val end = Offset(center.x + outerTickR * cosA, center.y + outerTickR * sinA)
+					drawLine(
+						color = if (isMajor) tickMajorColor else tickMinorColor,
+						start = start,
+						end = end,
+						strokeWidth = if (isMajor) 1.5.dp.toPx() else 1.dp.toPx(),
+						cap = StrokeCap.Round,
 					)
 				}
 
+				val ringRadius = outerTickR - 14.dp.toPx()
 				drawCircle(
-					color = innerCircleColor,
-					radius = baseRadius - 6.dp.toPx(),
+					color = innerDiskColor,
+					radius = ringRadius - 6.dp.toPx(),
+					center = center,
 				)
+				drawCircle(
+					color = hairlineColor,
+					radius = ringRadius - 6.dp.toPx(),
+					center = center,
+					style = Stroke(width = 1.dp.toPx()),
+				)
+				drawCircle(
+					color = dialRingColor,
+					radius = ringRadius,
+					center = center,
+					style = Stroke(width = if (isActive) 4.dp.toPx() else 2.dp.toPx()),
+				)
+			}
 
-				if (isActive) {
-					drawCircle(
-						brush = Brush.sweepGradient(
-							listOf(accent, secondaryRing, accent),
-						),
-						radius = baseRadius,
-						style = Stroke(width = 11.dp.toPx()),
-					)
-				} else {
-					drawCircle(
-						color = if (vpn.isSnoozed) ShieldRed.copy(alpha = 0.65f) else inactiveRingColor,
-						radius = baseRadius,
-						style = Stroke(width = 9.dp.toPx()),
+			Column(horizontalAlignment = Alignment.CenterHorizontally) {
+				Icon(
+					imageVector = Icons.Default.PowerSettingsNew,
+					contentDescription = if (vpn.isRunning) m.btnStop else m.btnStart,
+					tint = powerIconTint,
+					modifier = Modifier.size(48.dp),
+				)
+				if (vpn.isRunning) {
+					Spacer(Modifier.height(6.dp))
+					Text(
+						text = if (vpn.isL3CaptureActive) "$locTransport · L3" else "$locTransport · DNS",
+						style = MonoTabular,
+						fontSize = 11.sp,
+						color = MaterialTheme.colorScheme.onSurfaceVariant,
+						maxLines = 1,
 					)
 				}
 			}
-
-			val powerIconTint by animateColorAsState(
-				targetValue = when {
-					isActive -> accent
-					vpn.isSnoozed -> ShieldRed
-					else -> MaterialTheme.colorScheme.onSurfaceVariant
-				},
-				animationSpec = tween(250),
-				label = "power_tint",
-			)
-
-			Icon(
-				imageVector = Icons.Default.PowerSettingsNew,
-				contentDescription = if (vpn.isRunning) m.btnStop else m.btnStart,
-				tint = powerIconTint,
-				modifier = Modifier.size(64.dp),
-			)
 		}
 
 		Spacer(Modifier.weight(1f))
@@ -347,7 +398,7 @@ fun HomeScreen(
 		val formattedBlocked = remember(totalBlocked) {
 			NumberFormat.getIntegerInstance(Locale.US).format(totalBlocked)
 		}
-		val formattedTotal = remember(totalRequests) {
+		val formattedTotal = remember(totalRequests, totalBlocked) {
 			NumberFormat.getIntegerInstance(Locale.US).format(totalRequests.coerceAtLeast(totalBlocked))
 		}
 		val formattedParams = remember(totalParamsRemoved) {
@@ -356,81 +407,121 @@ fun HomeScreen(
 
 		Text(
 			text = buildAnnotatedString {
-				append("${m.homeBlockedPrefix} ")
-				withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold)) {
+				withStyle(SpanStyle(color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold)) {
 					append(formattedBlocked)
 				}
-				append(" ${m.homeOutOf} ")
-				withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-					append(formattedTotal)
+				withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Normal)) {
+					append(" / $formattedTotal")
 				}
-				append(" ${m.homeRequestsSuffix}")
 			},
-			fontSize = 15.sp,
+			style = MonoTabular,
+			fontSize = 24.sp,
 			maxLines = 1,
 			overflow = TextOverflow.Ellipsis,
 		)
 
-		Spacer(Modifier.height(3.dp))
+		Spacer(Modifier.height(4.dp))
 
 		Text(
 			text = buildAnnotatedString {
-				append("+ ")
-				withStyle(SpanStyle(color = ShieldGreen, fontWeight = FontWeight.Bold)) {
-					append(formattedParams)
+				append("${m.homeBlockedPrefix} ${m.homeRequestsSuffix}")
+				if (totalParamsRemoved > 0L) {
+					append(" · ")
+					withStyle(SpanStyle(color = ShieldGreen, fontWeight = FontWeight.Medium)) {
+						append("+$formattedParams")
+					}
+					append(" ${m.homeParamsRemoved}")
 				}
-				append(" ${m.homeParamsRemoved}")
 				if (totalCname > 0L) {
-					append(" • ")
-					withStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold)) {
+					append(" · ")
+					withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)) {
 						append("$totalCname")
 					}
 					append(" CNAME")
 				}
 			},
-			fontSize = 12.5.sp,
+			style = TabularSans,
+			fontSize = 12.sp,
 			color = MaterialTheme.colorScheme.onSurfaceVariant,
 			maxLines = 1,
 			overflow = TextOverflow.Ellipsis,
 		)
 
-		Spacer(Modifier.height(10.dp))
+		Spacer(Modifier.height(16.dp))
 
+		// Instrumented Telemetry Strip (replaces floating pills)
+		val domFmt = remember(stats.totalDomainRules) {
+			NumberFormat.getIntegerInstance(Locale.US).format(stats.totalDomainRules)
+		}
+		val routeFmt = remember(stats.totalRouteRules) {
+			NumberFormat.getIntegerInstance(Locale.US).format(stats.totalRouteRules)
+		}
 		Row(
-			horizontalArrangement = Arrangement.spacedBy(8.dp),
 			verticalAlignment = Alignment.CenterVertically,
+			modifier = Modifier
+				.fillMaxWidth()
+				.clip(RoundedCornerShape(12.dp))
+				.background(MaterialTheme.colorScheme.surface)
+				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+				.padding(horizontal = 12.dp, vertical = 10.dp),
 		) {
-			val domFmt = remember(stats.totalDomainRules) {
-				NumberFormat.getIntegerInstance(Locale.US).format(stats.totalDomainRules)
+			TelemetryCell(
+				value = if (stats.isSyncing) m.homeSyncing else domFmt,
+				label = m.homeDomains,
+				modifier = Modifier.weight(1f),
+			)
+			Box(
+				modifier = Modifier
+					.width(1.dp)
+					.height(24.dp)
+					.background(MaterialTheme.colorScheme.outline),
+			)
+			TelemetryCell(
+				value = routeFmt,
+				label = m.homeRoutes,
+				modifier = Modifier.weight(1f),
+			)
+			if (vpn.isRunning) {
+				Box(
+					modifier = Modifier
+						.width(1.dp)
+						.height(24.dp)
+						.background(MaterialTheme.colorScheme.outline),
+				)
+				TelemetryCell(
+					value = if (vpn.isL3CaptureActive) "L3" else "DNS",
+					label = locTransport,
+					modifier = Modifier.weight(0.8f),
+				)
 			}
-			val routeFmt = remember(stats.totalRouteRules) {
-				NumberFormat.getIntegerInstance(Locale.US).format(stats.totalRouteRules)
-			}
-			StatPill(text = if (stats.isSyncing) m.homeSyncing else "$domFmt ${m.homeDomains}")
-			StatPill(text = "$routeFmt ${m.homeRoutes}")
-			if (vpn.isRunning)
-				StatPill(text = if (vpn.isL3CaptureActive) "$locTransport • L3" else locTransport)
 		}
 
 		AnimatedVisibility(visible = vpn.isRunning) {
 			Column(horizontalAlignment = Alignment.CenterHorizontally) {
-				Spacer(Modifier.height(10.dp))
+				Spacer(Modifier.height(12.dp))
 				if (vpn.isSnoozed) {
 					Row(
 						verticalAlignment = Alignment.CenterVertically,
-						horizontalArrangement = Arrangement.spacedBy(10.dp),
+						horizontalArrangement = Arrangement.spacedBy(8.dp),
 						modifier = Modifier
-							.clip(RoundedCornerShape(20.dp))
-							.background(ShieldRed.copy(alpha = 0.16f))
-							.border(1.dp, ShieldRed.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+							.fillMaxWidth()
+							.clip(RoundedCornerShape(10.dp))
+							.background(ShieldAmber.copy(alpha = 0.12f))
+							.border(1.dp, ShieldAmber.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
 							.clickable { vm.resumeProtection() }
-							.padding(horizontal = 14.dp, vertical = 6.dp),
+							.padding(horizontal = 16.dp, vertical = 10.dp),
 					) {
+						Box(
+							modifier = Modifier
+								.size(6.dp)
+								.clip(CircleShape)
+								.background(ShieldAmber),
+						)
 						Text(
 							text = m.homeSnoozedBanner,
-							fontSize = 12.sp,
-							fontWeight = FontWeight.SemiBold,
-							color = ShieldRed,
+							fontSize = 13.sp,
+							fontWeight = FontWeight.Medium,
+							color = ShieldAmber,
 							maxLines = 1,
 							overflow = TextOverflow.Ellipsis,
 						)
@@ -440,17 +531,23 @@ fun HomeScreen(
 						verticalAlignment = Alignment.CenterVertically,
 						horizontalArrangement = Arrangement.spacedBy(8.dp),
 					) {
-						Text("${m.snooze}:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+						Text(m.snooze, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 						for (mins in listOf(1, 5, 15)) {
 							Box(
 								modifier = Modifier
-									.clip(RoundedCornerShape(16.dp))
+									.clip(RoundedCornerShape(8.dp))
 									.background(MaterialTheme.colorScheme.surface)
-									.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+									.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
 									.clickable { vm.snoozeProtection(mins) }
-									.padding(horizontal = 11.dp, vertical = 4.dp),
+									.padding(horizontal = 12.dp, vertical = 6.dp),
 							) {
-								Text("${mins}${m.minShort}", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = accent)
+								Text(
+									text = "${mins}${m.minShort}",
+									style = MonoTabular,
+									fontSize = 12.sp,
+									fontWeight = FontWeight.Medium,
+									color = MaterialTheme.colorScheme.onSurface,
+								)
 							}
 						}
 					}
@@ -463,6 +560,7 @@ fun HomeScreen(
 			updateState is UpdateUiState.ReadyToInstall
 		AnimatedVisibility(visible = isUpdateBannerVisible) {
 			Column {
+				Spacer(Modifier.height(12.dp))
 				val uState = updateState
 				val info = when (uState) {
 					is UpdateUiState.Available -> uState.info
@@ -474,18 +572,18 @@ fun HomeScreen(
 					Column(
 						modifier = Modifier
 							.fillMaxWidth()
-							.clip(RoundedCornerShape(14.dp))
-							.background(accent.copy(alpha = 0.12f))
-							.border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-							.padding(horizontal = 14.dp, vertical = 10.dp),
+							.clip(RoundedCornerShape(12.dp))
+							.background(MaterialTheme.colorScheme.surface)
+							.border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+							.padding(horizontal = 16.dp, vertical = 12.dp),
 					) {
 						Row(verticalAlignment = Alignment.CenterVertically) {
-							Icon(Icons.Default.FileDownload, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
-							Spacer(Modifier.width(10.dp))
+							Icon(Icons.Default.FileDownload, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+							Spacer(Modifier.width(12.dp))
 							Column(modifier = Modifier.weight(1f)) {
 								Text(
 									text = "${m.homeUpdateAvailable}: ${info.versionName}",
-									fontWeight = FontWeight.SemiBold,
+									fontWeight = FontWeight.Medium,
 									fontSize = 13.5.sp,
 									maxLines = 1,
 									overflow = TextOverflow.Ellipsis,
@@ -493,7 +591,7 @@ fun HomeScreen(
 								if (info.notes.isNotEmpty()) {
 									Text(
 										text = info.notes,
-										fontSize = 11.5.sp,
+										fontSize = 12.sp,
 										color = MaterialTheme.colorScheme.onSurfaceVariant,
 										maxLines = 1,
 										overflow = TextOverflow.Ellipsis,
@@ -504,14 +602,16 @@ fun HomeScreen(
 							if (uState is UpdateUiState.Downloading) {
 								Text(
 									text = "${(uState.progress * 100).toInt()}%",
-									fontWeight = FontWeight.Bold,
+									style = MonoTabular,
+									fontWeight = FontWeight.Medium,
 									fontSize = 12.sp,
 									color = accent,
 								)
 							} else {
 								Button(
 									onClick = { vm.downloadAndInstallUpdate() },
-									contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+									shape = RoundedCornerShape(8.dp),
+									contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
 								) {
 									Text(
 										text = if (uState is UpdateUiState.ReadyToInstall) m.homeInstall else m.homeUpdate,
@@ -522,7 +622,7 @@ fun HomeScreen(
 							}
 						}
 						if (uState is UpdateUiState.Downloading) {
-							Spacer(Modifier.height(6.dp))
+							Spacer(Modifier.height(8.dp))
 							LinearProgressIndicator(
 								progress = { uState.progress.coerceIn(0f, 1f) },
 								color = accent,
@@ -531,12 +631,11 @@ fun HomeScreen(
 							)
 						}
 					}
-					Spacer(Modifier.height(10.dp))
 				}
 			}
 		}
 
-		Spacer(Modifier.height(10.dp))
+		Spacer(Modifier.height(12.dp))
 
 		val isHttpsTrusted = cfg.isHttpsFiltering && ca.isReady && ca.isInstalledInSystem
 		val installedHttpsCount = remember(cfg.httpsInspectedApps, installedSet) {
@@ -546,19 +645,27 @@ fun HomeScreen(
 			verticalAlignment = Alignment.CenterVertically,
 			modifier = Modifier
 				.fillMaxWidth()
-				.clip(RoundedCornerShape(14.dp))
+				.clip(RoundedCornerShape(12.dp))
 				.background(MaterialTheme.colorScheme.surface)
-				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
 				.clickable(onClick = onOpenHttpsSetup)
-				.padding(horizontal = 16.dp, vertical = 13.dp),
+				.padding(horizontal = 16.dp, vertical = 12.dp),
 		) {
-			Icon(
-				imageVector = Icons.Default.Lock,
-				contentDescription = null,
-				tint = if (isHttpsTrusted) ShieldGreen else accent,
-				modifier = Modifier.size(24.dp),
-			)
-			Spacer(Modifier.width(14.dp))
+			Box(
+				contentAlignment = Alignment.Center,
+				modifier = Modifier
+					.size(36.dp)
+					.clip(RoundedCornerShape(8.dp))
+					.background(MaterialTheme.colorScheme.surfaceVariant),
+			) {
+				Icon(
+					imageVector = Icons.Default.Lock,
+					contentDescription = null,
+					tint = if (isHttpsTrusted) ShieldGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+					modifier = Modifier.size(18.dp),
+				)
+			}
+			Spacer(Modifier.width(12.dp))
 			Column(modifier = Modifier.weight(1f)) {
 				Text(
 					text = when {
@@ -566,9 +673,12 @@ fun HomeScreen(
 						cfg.isHttpsFiltering && ca.isReady -> m.homeHttpsInstallTitle
 						else -> m.homeHttpsConfigureTitle
 					},
-					fontWeight = FontWeight.SemiBold,
+					fontWeight = FontWeight.Medium,
 					fontSize = 14.sp,
+					maxLines = 1,
+					overflow = TextOverflow.Ellipsis,
 				)
+				Spacer(Modifier.height(2.dp))
 				Text(
 					text = when {
 						isHttpsTrusted -> "${m.homeHttpsActiveSub} ($installedHttpsCount ${m.appsCountUnit})"
@@ -577,29 +687,60 @@ fun HomeScreen(
 					},
 					fontSize = 12.sp,
 					color = MaterialTheme.colorScheme.onSurfaceVariant,
+					maxLines = 1,
+					overflow = TextOverflow.Ellipsis,
 				)
 			}
+			Box(
+				modifier = Modifier
+					.size(6.dp)
+					.clip(CircleShape)
+					.background(
+						when {
+							isHttpsTrusted -> ShieldGreen
+							cfg.isHttpsFiltering && ca.isReady -> ShieldAmber
+							else -> mutedColor
+						}
+					),
+			)
+			Spacer(Modifier.width(8.dp))
+			Icon(
+				imageVector = Icons.Default.ChevronRight,
+				contentDescription = null,
+				tint = mutedColor,
+				modifier = Modifier.size(18.dp),
+			)
 		}
 
-		Spacer(Modifier.height(6.dp))
+		Spacer(Modifier.height(4.dp))
 	}
 }
 
 @Composable
-private fun StatPill(text: String) {
-	Box(
-		modifier = Modifier
-			.clip(RoundedCornerShape(20.dp))
-			.background(MaterialTheme.colorScheme.surface)
-			.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
-			.padding(horizontal = 10.dp, vertical = 5.dp),
+private fun TelemetryCell(
+	value: String,
+	label: String,
+	modifier: Modifier = Modifier,
+) {
+	Column(
+		horizontalAlignment = Alignment.CenterHorizontally,
+		modifier = modifier.padding(horizontal = 4.dp),
 	) {
 		Text(
-			text = text,
-			fontSize = 11.5.sp,
+			text = value,
+			style = MonoTabular,
+			fontSize = 13.sp,
+			fontWeight = FontWeight.Medium,
+			color = MaterialTheme.colorScheme.onSurface,
+			maxLines = 1,
+			overflow = TextOverflow.Ellipsis,
+		)
+		Spacer(Modifier.height(2.dp))
+		Text(
+			text = label,
+			fontSize = 11.sp,
 			color = MaterialTheme.colorScheme.onSurfaceVariant,
 			maxLines = 1,
-			softWrap = false,
 			overflow = TextOverflow.Ellipsis,
 		)
 	}
@@ -1291,41 +1432,45 @@ private fun HttpsDomainGroupRow(
 		modifier = Modifier
 			.fillMaxWidth()
 			.combinedClickable(onClick = onClick, onLongClick = onLongCopy)
-			.padding(horizontal = 12.dp, vertical = 9.dp),
+			.padding(horizontal = 16.dp, vertical = 10.dp),
 	) {
-		Icon(
-			imageVector = Icons.Default.Language,
-			contentDescription = null,
-			tint = if (group.blockedHits > 0L) ShieldRed else accent,
-			modifier = Modifier.size(22.dp),
-		)
-		Spacer(Modifier.width(10.dp))
+		Box(contentAlignment = Alignment.Center, modifier = Modifier.size(24.dp)) {
+			Icon(
+				imageVector = Icons.Default.Language,
+				contentDescription = null,
+				tint = if (group.blockedHits > 0L) ShieldRed else MaterialTheme.colorScheme.onSurfaceVariant,
+				modifier = Modifier.size(18.dp),
+			)
+		}
+		Spacer(Modifier.width(12.dp))
 		Column(modifier = Modifier.weight(1f)) {
 			Text(
 				text = group.host,
-				fontSize = 13.5.sp,
-				fontWeight = FontWeight.SemiBold,
+				fontSize = 14.sp,
+				fontWeight = FontWeight.Medium,
 				maxLines = 1,
 				overflow = TextOverflow.Ellipsis,
 			)
+			Spacer(Modifier.height(2.dp))
 			val meta = buildString(96) {
 				append("${group.routeCount} ${m.actPathsUnit}")
-				append(" • ${group.totalHits}x")
+				append(" · ${group.totalHits}x")
 				if (group.blockedHits > 0L)
-					append(" • ${group.blockedHits} ${s.tools.blockedLabel}")
-				append(" • ").append(formatRelativeTime(group.lastSeen, nowMs, s))
+					append(" · ${group.blockedHits} ${s.tools.blockedLabel}")
+				append(" · ").append(formatRelativeTime(group.lastSeen, nowMs, s))
 				if (appLabel.isNotEmpty())
-					append(" • ").append(TranslationManager.localizeRuleSource(appLabel, s))
+					append(" · ").append(TranslationManager.localizeRuleSource(appLabel, s))
 			}
 			Text(
 				text = meta,
-				fontSize = 11.sp,
+				style = TabularSans,
+				fontSize = 11.5.sp,
 				color = MaterialTheme.colorScheme.onSurfaceVariant,
 				maxLines = 1,
 				overflow = TextOverflow.Ellipsis,
 			)
 		}
-		Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+		Icon(Icons.Default.ChevronRight, contentDescription = null, tint = LocalMutedTextColor.current, modifier = Modifier.size(18.dp))
 	}
 }
 
@@ -1355,23 +1500,25 @@ private fun AggregatedTrafficRow(
 				onClick = onClick,
 				onLongClick = onLongCopy,
 			)
-			.padding(horizontal = 12.dp, vertical = 7.dp),
+			.padding(horizontal = 16.dp, vertical = 10.dp),
 	) {
-		Icon(
-			imageVector = when {
-				isVisuallyBlocked -> Icons.Default.Block
-				isVisuallyModified -> Icons.Default.AutoFixHigh
-				else -> Icons.Default.Shield
-			},
-			contentDescription = null,
-			tint = when {
-				isVisuallyBlocked -> ShieldRed
-				isVisuallyModified -> ShieldAmber
-				else -> ShieldGreen
-			},
-			modifier = Modifier.size(22.dp),
-		)
-		Spacer(Modifier.width(10.dp))
+		Box(contentAlignment = Alignment.Center, modifier = Modifier.size(24.dp)) {
+			Icon(
+				imageVector = when {
+					isVisuallyBlocked -> Icons.Default.Block
+					isVisuallyModified -> Icons.Default.Code
+					else -> Icons.Default.Shield
+				},
+				contentDescription = null,
+				tint = when {
+					isVisuallyBlocked -> ShieldRed
+					isVisuallyModified -> ShieldAmber
+					else -> ShieldGreen
+				},
+				modifier = Modifier.size(18.dp),
+			)
+		}
+		Spacer(Modifier.width(12.dp))
 		Column(modifier = Modifier.weight(1f)) {
 			Text(
 				text = displayTarget,
@@ -1380,9 +1527,10 @@ private fun AggregatedTrafficRow(
 				maxLines = 1,
 				overflow = TextOverflow.Ellipsis,
 			)
+			Spacer(Modifier.height(2.dp))
 			val meta = buildString(96) {
 				append(formatRelativeTime(item.lastSeen, nowMs, s))
-				append(" • ")
+				append(" · ")
 				append(
 					when {
 						item.isBlocked -> "${s.tools.blockedLabel} "
@@ -1392,16 +1540,17 @@ private fun AggregatedTrafficRow(
 				)
 				append(item.hitCount).append('x')
 				if (typeBadge.isNotEmpty())
-					append(" • ").append(typeBadge)
+					append(" · ").append(typeBadge)
 				if (appLabel.isNotEmpty())
-					append(" • ").append(TranslationManager.localizeRuleSource(appLabel, s))
+					append(" · ").append(TranslationManager.localizeRuleSource(appLabel, s))
 				val ruleInfo = overrideRule.ifEmpty { item.lastRule }
 				if (ruleInfo.isNotEmpty())
-					append(" • ").append(TranslationManager.localizeRuleSource(ruleInfo, s))
+					append(" · ").append(TranslationManager.localizeRuleSource(ruleInfo, s))
 			}
 			Text(
 				text = meta,
-				fontSize = 11.sp,
+				style = TabularSans,
+				fontSize = 11.5.sp,
 				color = MaterialTheme.colorScheme.onSurfaceVariant,
 				maxLines = 1,
 				overflow = TextOverflow.Ellipsis,
@@ -1409,18 +1558,20 @@ private fun AggregatedTrafficRow(
 		}
 		if (isOverrideBlocked != null) {
 			val badgeCol = if (isOverrideBlocked) ShieldRed else ShieldGreen
-			Spacer(Modifier.width(6.dp))
+			Spacer(Modifier.width(8.dp))
 			Box(
 				modifier = Modifier
-					.clip(RoundedCornerShape(5.dp))
-					.background(badgeCol.copy(alpha = 0.18f))
-					.padding(horizontal = 5.dp, vertical = 1.dp),
+					.clip(RoundedCornerShape(4.dp))
+					.background(badgeCol.copy(alpha = 0.12f))
+					.border(1.dp, badgeCol.copy(alpha = 0.28f), RoundedCornerShape(4.dp))
+					.padding(horizontal = 6.dp, vertical = 2.dp),
 			) {
 				Text(
 					text = if (isOverrideBlocked) m.badgeBlocked else m.badgeAllowed,
+					style = MonoTabular,
 					fontSize = 9.5.sp,
 					color = badgeCol,
-					fontWeight = FontWeight.Bold,
+					fontWeight = FontWeight.Medium,
 				)
 			}
 		}
@@ -1452,23 +1603,25 @@ private fun RawTrafficRow(
 				onClick = onClick,
 				onLongClick = onLongCopy,
 			)
-			.padding(horizontal = 12.dp, vertical = 7.dp),
+			.padding(horizontal = 16.dp, vertical = 10.dp),
 	) {
-		Icon(
-			imageVector = when {
-				isVisuallyBlocked -> Icons.Default.Block
-				isVisuallyModified -> Icons.Default.AutoFixHigh
-				else -> Icons.Default.Shield
-			},
-			contentDescription = null,
-			tint = when {
-				isVisuallyBlocked -> ShieldRed
-				isVisuallyModified -> ShieldAmber
-				else -> ShieldGreen
-			},
-			modifier = Modifier.size(22.dp),
-		)
-		Spacer(Modifier.width(10.dp))
+		Box(contentAlignment = Alignment.Center, modifier = Modifier.size(24.dp)) {
+			Icon(
+				imageVector = when {
+					isVisuallyBlocked -> Icons.Default.Block
+					isVisuallyModified -> Icons.Default.Code
+					else -> Icons.Default.Shield
+				},
+				contentDescription = null,
+				tint = when {
+					isVisuallyBlocked -> ShieldRed
+					isVisuallyModified -> ShieldAmber
+					else -> ShieldGreen
+				},
+				modifier = Modifier.size(18.dp),
+			)
+		}
+		Spacer(Modifier.width(12.dp))
 		Column(modifier = Modifier.weight(1f)) {
 			Text(
 				text = displayTarget,
@@ -1477,20 +1630,22 @@ private fun RawTrafficRow(
 				maxLines = 1,
 				overflow = TextOverflow.Ellipsis,
 			)
+			Spacer(Modifier.height(2.dp))
 			val meta = buildString(96) {
 				append(formatShortClockFast(item.ts))
-				append(" • ").append(item.proto)
+				append(" · ").append(item.proto)
 				if (typeBadge.isNotEmpty())
-					append(" • ").append(typeBadge)
+					append(" · ").append(typeBadge)
 				if (appLabel.isNotEmpty())
-					append(" • ").append(TranslationManager.localizeRuleSource(appLabel, s))
+					append(" · ").append(TranslationManager.localizeRuleSource(appLabel, s))
 				val ruleInfo = overrideRule.ifEmpty { item.matchedRule }
 				if (ruleInfo.isNotEmpty())
-					append(" • ").append(TranslationManager.localizeRuleSource(ruleInfo, s))
+					append(" · ").append(TranslationManager.localizeRuleSource(ruleInfo, s))
 			}
 			Text(
 				text = meta,
-				fontSize = 11.sp,
+				style = TabularSans,
+				fontSize = 11.5.sp,
 				color = MaterialTheme.colorScheme.onSurfaceVariant,
 				maxLines = 1,
 				overflow = TextOverflow.Ellipsis,
@@ -1498,18 +1653,20 @@ private fun RawTrafficRow(
 		}
 		if (isOverrideBlocked != null) {
 			val badgeCol = if (isOverrideBlocked) ShieldRed else ShieldGreen
-			Spacer(Modifier.width(6.dp))
+			Spacer(Modifier.width(8.dp))
 			Box(
 				modifier = Modifier
-					.clip(RoundedCornerShape(5.dp))
-					.background(badgeCol.copy(alpha = 0.18f))
-					.padding(horizontal = 5.dp, vertical = 1.dp),
+					.clip(RoundedCornerShape(4.dp))
+					.background(badgeCol.copy(alpha = 0.12f))
+					.border(1.dp, badgeCol.copy(alpha = 0.28f), RoundedCornerShape(4.dp))
+					.padding(horizontal = 6.dp, vertical = 2.dp),
 			) {
 				Text(
 					text = if (isOverrideBlocked) m.badgeBlocked else m.badgeAllowed,
+					style = MonoTabular,
 					fontSize = 9.5.sp,
 					color = badgeCol,
-					fontWeight = FontWeight.Bold,
+					fontWeight = FontWeight.Medium,
 				)
 			}
 		}
@@ -1768,27 +1925,36 @@ private fun ActivityDetailSheet(
 	Column(
 		modifier = Modifier
 			.fillMaxWidth()
-			.padding(horizontal = 20.dp, vertical = 10.dp),
+			.padding(horizontal = 20.dp, vertical = 12.dp),
 	) {
 		val isNowModified = !isNowBlocked && entry.isModified
 		Row(verticalAlignment = Alignment.CenterVertically) {
-			Icon(
-				imageVector = when {
-					isNowBlocked -> Icons.Default.Block
-					isNowModified -> Icons.Default.AutoFixHigh
-					else -> Icons.Default.Shield
-				},
-				contentDescription = null,
-				tint = when {
-					isNowBlocked -> ShieldRed
-					isNowModified -> ShieldAmber
-					else -> ShieldGreen
-				},
-				modifier = Modifier.size(40.dp),
-			)
-			Spacer(Modifier.width(14.dp))
+			Box(
+				contentAlignment = Alignment.Center,
+				modifier = Modifier
+					.size(40.dp)
+					.clip(RoundedCornerShape(10.dp))
+					.background(MaterialTheme.colorScheme.surfaceVariant),
+			) {
+				Icon(
+					imageVector = when {
+						isNowBlocked -> Icons.Default.Block
+						isNowModified -> Icons.Default.Code
+						else -> Icons.Default.Shield
+					},
+					contentDescription = null,
+					tint = when {
+						isNowBlocked -> ShieldRed
+						isNowModified -> ShieldAmber
+						else -> ShieldGreen
+					},
+					modifier = Modifier.size(20.dp),
+				)
+			}
+			Spacer(Modifier.width(12.dp))
 			Column(modifier = Modifier.weight(1f)) {
-				Text(entry.target, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+				Text(entry.target, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+				Spacer(Modifier.height(2.dp))
 				Text(
 					text = when {
 						isNowBlocked -> "${m.filterBlocked} — $effectiveRuleSource"
@@ -1800,22 +1966,22 @@ private fun ActivityDetailSheet(
 						isNowModified -> ShieldAmber
 						else -> ShieldGreen
 					},
-					fontSize = 12.5.sp,
+					fontSize = 12.sp,
 					fontWeight = FontWeight.Medium,
 				)
 			}
 		}
 
-		Spacer(Modifier.height(14.dp))
+		Spacer(Modifier.height(16.dp))
 		HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-		Spacer(Modifier.height(10.dp))
+		Spacer(Modifier.height(12.dp))
 
-		Text(m.detailActions, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-		Spacer(Modifier.height(6.dp))
+		Text(m.detailActions, fontWeight = FontWeight.Medium, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+		Spacer(Modifier.height(4.dp))
 
 		if (isHttpsDecryptedApp) {
 			ActionRowItem(
-				icon = Icons.Default.AutoFixHigh,
+				icon = Icons.Default.Code,
 				tint = ShieldAmber,
 				label = m.detailInspectElements,
 				onClick = onOpenElementInspector,

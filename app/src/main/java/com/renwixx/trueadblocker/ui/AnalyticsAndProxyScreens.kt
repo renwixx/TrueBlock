@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -96,9 +97,12 @@ import com.renwixx.trueadblocker.data.ProxyProfile
 import com.renwixx.trueadblocker.net.CertAuthority
 import com.renwixx.trueadblocker.ui.i18n.TranslationManager
 import com.renwixx.trueadblocker.ui.i18n.tr
+import com.renwixx.trueadblocker.ui.theme.LocalMutedTextColor
+import com.renwixx.trueadblocker.ui.theme.MonoTabular
 import com.renwixx.trueadblocker.ui.theme.ShieldAmber
 import com.renwixx.trueadblocker.ui.theme.ShieldGreen
 import com.renwixx.trueadblocker.ui.theme.ShieldRed
+import com.renwixx.trueadblocker.ui.theme.TabularSans
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -283,7 +287,7 @@ fun AnalyticsScreen(
 				FilterChip(
 					selected = false,
 					onClick = { vm.setAnalyticsAppFilter("") },
-					label = { Text("✕", fontSize = 11.5.sp) },
+					label = { Icon(Icons.Default.Close, contentDescription = m.clearButton, modifier = Modifier.size(14.dp)) },
 				)
 			} else {
 				FilterChip(
@@ -380,40 +384,116 @@ fun AnalyticsScreen(
 			Spacer(Modifier.height(10.dp))
 		}
 
-		Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-			KpiStatCard(
-				title = t.kpiBlockRatio,
-				value = "%.1f%%".format(Locale.US, blockRatio),
-				subtitle = "${fmt.format(dispBlocked)} / ${fmt.format(dispReq)}",
-				valueColor = ShieldRed,
-				modifier = Modifier.weight(1f),
-			)
-			KpiStatCard(
-				title = t.kpiTotalRequests,
-				value = fmt.format(dispReq),
-				subtitle = "${fmt.format(dispAllowed)} ${t.kpiAllowed}",
-				valueColor = accent,
-				modifier = Modifier.weight(1f),
+		// Asymmetric instrumented KPI module: primary ratio card + 3-column secondary strip
+		Column(
+			modifier = Modifier
+				.fillMaxWidth()
+				.clip(RoundedCornerShape(12.dp))
+				.background(MaterialTheme.colorScheme.surface)
+				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+				.padding(16.dp),
+		) {
+			Row(
+				verticalAlignment = Alignment.CenterVertically,
+				horizontalArrangement = Arrangement.SpaceBetween,
+				modifier = Modifier.fillMaxWidth(),
+			) {
+				Text(
+					text = t.kpiBlockRatio,
+					fontSize = 12.sp,
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
+				)
+				Text(
+					text = "${fmt.format(dispBlocked)} / ${fmt.format(dispReq)}",
+					style = MonoTabular,
+					fontSize = 12.sp,
+					color = MaterialTheme.colorScheme.onSurfaceVariant,
+				)
+			}
+			Spacer(Modifier.height(6.dp))
+			Row(
+				verticalAlignment = Alignment.Bottom,
+				horizontalArrangement = Arrangement.SpaceBetween,
+				modifier = Modifier.fillMaxWidth(),
+			) {
+				Text(
+					text = "%.1f%%".format(Locale.US, blockRatio),
+					style = MonoTabular,
+					fontSize = 28.sp,
+					fontWeight = FontWeight.SemiBold,
+					color = if (dispBlocked > 0L) ShieldRed else MaterialTheme.colorScheme.onSurface,
+					maxLines = 1,
+				)
+				Column(horizontalAlignment = Alignment.End) {
+					Text(
+						text = fmt.format(dispReq),
+						style = MonoTabular,
+						fontSize = 16.sp,
+						fontWeight = FontWeight.Medium,
+						color = MaterialTheme.colorScheme.onSurface,
+						maxLines = 1,
+					)
+					Text(
+						text = t.kpiTotalRequests,
+						fontSize = 11.sp,
+						color = MaterialTheme.colorScheme.onSurfaceVariant,
+						maxLines = 1,
+					)
+				}
+			}
+			Spacer(Modifier.height(10.dp))
+			LinearProgressIndicator(
+				progress = { (blockRatio / 100.0).toFloat().coerceIn(0f, 1f) },
+				color = ShieldRed,
+				trackColor = MaterialTheme.colorScheme.surfaceVariant,
+				modifier = Modifier
+					.fillMaxWidth()
+					.height(4.dp)
+					.clip(RoundedCornerShape(2.dp)),
 			)
 		}
 
-		Spacer(Modifier.height(10.dp))
+		Spacer(Modifier.height(8.dp))
 
-		Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-			KpiStatCard(
+		Row(
+			verticalAlignment = Alignment.CenterVertically,
+			modifier = Modifier
+				.fillMaxWidth()
+				.clip(RoundedCornerShape(12.dp))
+				.background(MaterialTheme.colorScheme.surface)
+				.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+				.padding(vertical = 12.dp),
+		) {
+			CompactKpiCell(
+				title = t.kpiAllowed,
+				value = fmt.format(dispAllowed),
+				valueColor = MaterialTheme.colorScheme.onSurface,
+				modifier = Modifier.weight(1f),
+			)
+			Box(
+				modifier = Modifier
+					.width(1.dp)
+					.height(28.dp)
+					.background(MaterialTheme.colorScheme.outline),
+			)
+			CompactKpiCell(
 				title = t.kpiTrackerParams,
 				value = fmt.format(totalParams),
-				subtitle = if (cfg.isRemoveTrackParams) t.kpiTapToEditRules else t.kpiCleanerDisabled,
-				valueColor = ShieldGreen,
+				valueColor = if (cfg.isRemoveTrackParams) ShieldGreen else MaterialTheme.colorScheme.onSurfaceVariant,
 				modifier = Modifier
 					.weight(1f)
 					.clickable { isParamEditorOpen = true },
 			)
-			KpiStatCard(
+			Box(
+				modifier = Modifier
+					.width(1.dp)
+					.height(28.dp)
+					.background(MaterialTheme.colorScheme.outline),
+			)
+			CompactKpiCell(
 				title = t.kpiCnameUncloaked,
 				value = fmt.format(totalCname),
-				subtitle = if (cfg.isCnameUncloaking) "${t.kpiCnameDepth} ≤ ${cfg.maxCnameDepth}" else t.kpiUncloakingOff,
-				valueColor = accent,
+				valueColor = if (cfg.isCnameUncloaking) accent else MaterialTheme.colorScheme.onSurfaceVariant,
 				modifier = Modifier.weight(1f),
 			)
 		}
@@ -477,10 +557,10 @@ fun AnalyticsScreen(
 			Column(
 				modifier = Modifier
 					.fillMaxWidth()
-					.clip(RoundedCornerShape(14.dp))
+					.clip(RoundedCornerShape(12.dp))
 					.background(MaterialTheme.colorScheme.surface)
-					.border(1.dp, ShieldAmber.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-					.padding(14.dp),
+					.border(1.dp, ShieldAmber.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+					.padding(16.dp),
 			) {
 				Row(
 					verticalAlignment = Alignment.CenterVertically,
@@ -489,10 +569,18 @@ fun AnalyticsScreen(
 						.clip(RoundedCornerShape(8.dp))
 						.clickable { isRetryStormsExpanded = !isRetryStormsExpanded },
 				) {
+					Icon(
+						imageVector = Icons.Default.Bolt,
+						contentDescription = null,
+						tint = ShieldAmber,
+						modifier = Modifier.size(18.dp),
+					)
+					Spacer(Modifier.width(8.dp))
 					Text(
-						text = "⚡ ${t.retryStormTitle} (${retryStorms.size})",
-						fontWeight = FontWeight.Bold,
-						fontSize = 14.5.sp,
+						text = "${t.retryStormTitle} (${retryStorms.size})",
+						style = TabularSans,
+						fontWeight = FontWeight.SemiBold,
+						fontSize = 14.sp,
 						color = ShieldAmber,
 						modifier = Modifier.weight(1f),
 					)
@@ -500,6 +588,7 @@ fun AnalyticsScreen(
 						imageVector = if (isRetryStormsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
 						contentDescription = null,
 						tint = ShieldAmber,
+						modifier = Modifier.size(20.dp),
 					)
 				}
 				AnimatedVisibility(visible = isRetryStormsExpanded) {
@@ -854,12 +943,22 @@ fun AnalyticsScreen(
 							.clickable { onOpenDomainActivity(d.host) }
 							.padding(vertical = 5.dp, horizontal = 2.dp),
 					) {
+						val isStormHost = stormHostSet.contains(d.host.lowercase())
 						Row(verticalAlignment = Alignment.CenterVertically) {
+							if (isStormHost) {
+								Icon(
+									imageVector = Icons.Default.Bolt,
+									contentDescription = null,
+									tint = ShieldAmber,
+									modifier = Modifier.size(14.dp),
+								)
+								Spacer(Modifier.width(4.dp))
+							}
 							Text(
-								text = if (stormHostSet.contains(d.host.lowercase())) "⚡ ${d.host}" else d.host,
+								text = d.host,
 								fontWeight = FontWeight.Medium,
-								fontSize = 12.5.sp,
-								color = if (stormHostSet.contains(d.host.lowercase())) ShieldAmber else MaterialTheme.colorScheme.onSurface,
+								fontSize = 13.sp,
+								color = if (isStormHost) ShieldAmber else MaterialTheme.colorScheme.onSurface,
 								maxLines = 1,
 								overflow = TextOverflow.Ellipsis,
 								modifier = Modifier.weight(1f),
@@ -867,7 +966,8 @@ fun AnalyticsScreen(
 							Spacer(Modifier.width(8.dp))
 							Text(
 								text = "${fmt.format(metric)}x (%.1f%%)".format(Locale.US, sharePct),
-								fontWeight = FontWeight.Bold,
+								style = MonoTabular,
+								fontWeight = FontWeight.Medium,
 								fontSize = 11.5.sp,
 								color = barColor,
 								maxLines = 1,
@@ -1169,10 +1269,11 @@ private fun DailyStackedBarChart(
 			Spacer(Modifier.height(6.dp))
 		}
 
+		val gridLineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
 		Canvas(
 			modifier = Modifier
 				.fillMaxWidth()
-				.height(126.dp)
+				.height(176.dp)
 				.pointerInput(series, selectedDayEpoch) {
 					detectTapGestures { offset ->
 						val slotW = (size.width.toFloat() / series.size.toFloat()).coerceAtLeast(1f)
@@ -1192,16 +1293,22 @@ private fun DailyStackedBarChart(
 				},
 		) {
 			val slotW = size.width / series.size.toFloat()
-			val barW = (slotW * 0.64f).coerceAtLeast(3f)
-			val cornerR = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-			val chartH = size.height - 6.dp.toPx()
+			val barW = (slotW * 0.62f).coerceAtLeast(3f)
+			val cornerR = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+			val chartH = size.height - 4.dp.toPx()
+
+			for (step in 1..3) {
+				val gy = chartH * (step / 4f)
+				drawLine(gridLineColor, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1.dp.toPx())
+			}
+			drawLine(gridLineColor, Offset(0f, chartH), Offset(size.width, chartH), strokeWidth = 1.dp.toPx())
 
 			for (i in series.indices) {
 				val b = series[i]
 				val tot = b.blockedCount + b.allowedCount
 				val x = i * slotW + (slotW - barW) / 2f
 				val isSelected = selectedIdx == i
-				val alpha = if (selectedIdx == null || isSelected) 1f else 0.38f
+				val alpha = if (selectedIdx == null || isSelected) 1f else 0.34f
 
 				if (isSelected) {
 					drawRoundRect(
@@ -1222,13 +1329,13 @@ private fun DailyStackedBarChart(
 					continue
 				}
 
-				val totalH = (tot.toFloat() / peak.toFloat()) * chartH
+				val totalH = ((tot.toFloat() / peak.toFloat()) * (chartH - 4.dp.toPx())).coerceAtLeast(3.dp.toPx())
 				val blockedH = (b.blockedCount.toFloat() / tot.toFloat()) * totalH
 				val allowedH = totalH - blockedH
 
 				if (allowedH > 0.5f) {
 					drawRoundRect(
-						color = allowedColor.copy(alpha = alpha),
+						color = allowedColor.copy(alpha = 0.72f * alpha),
 						topLeft = Offset(x, chartH - totalH),
 						size = Size(barW, allowedH.coerceAtLeast(2.dp.toPx())),
 						cornerRadius = cornerR,
@@ -1245,13 +1352,13 @@ private fun DailyStackedBarChart(
 			}
 		}
 
-		Spacer(Modifier.height(4.dp))
+		Spacer(Modifier.height(6.dp))
 		Row(
 			horizontalArrangement = Arrangement.SpaceBetween,
 			modifier = Modifier.fillMaxWidth(),
 		) {
 			for (lbl in axisLabels) {
-				Text(lbl, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+				Text(lbl, style = MonoTabular, fontSize = 10.sp, color = LocalMutedTextColor.current, maxLines = 1, softWrap = false)
 			}
 		}
 	}
@@ -1333,25 +1440,33 @@ private fun AnalyticsExcludeAppsDialog(
 }
 
 @Composable
-private fun KpiStatCard(
+private fun CompactKpiCell(
 	title: String,
 	value: String,
-	subtitle: String,
 	valueColor: Color,
 	modifier: Modifier = Modifier,
 ) {
 	Column(
-		modifier = modifier
-			.clip(RoundedCornerShape(14.dp))
-			.background(MaterialTheme.colorScheme.surface)
-			.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-			.padding(14.dp),
+		horizontalAlignment = Alignment.CenterHorizontally,
+		modifier = modifier.padding(horizontal = 8.dp),
 	) {
-		Text(title, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-		Spacer(Modifier.height(4.dp))
-		Text(value, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = valueColor, maxLines = 1)
+		Text(
+			text = value,
+			style = MonoTabular,
+			fontSize = 15.sp,
+			fontWeight = FontWeight.SemiBold,
+			color = valueColor,
+			maxLines = 1,
+			overflow = TextOverflow.Ellipsis,
+		)
 		Spacer(Modifier.height(2.dp))
-		Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+		Text(
+			text = title,
+			fontSize = 11.sp,
+			color = MaterialTheme.colorScheme.onSurfaceVariant,
+			maxLines = 1,
+			overflow = TextOverflow.Ellipsis,
+		)
 	}
 }
 
@@ -1364,16 +1479,16 @@ private fun SectionContainer(
 	Column(
 		modifier = Modifier
 			.fillMaxWidth()
-			.clip(RoundedCornerShape(14.dp))
+			.clip(RoundedCornerShape(12.dp))
 			.background(MaterialTheme.colorScheme.surface)
-			.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-			.padding(14.dp),
+			.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+			.padding(16.dp),
 	) {
 		Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
 			Text(
 				text = title,
-				fontWeight = FontWeight.Bold,
-				fontSize = 14.5.sp,
+				fontWeight = FontWeight.SemiBold,
+				fontSize = 14.sp,
 				maxLines = 2,
 				overflow = TextOverflow.Ellipsis,
 				modifier = Modifier.weight(1f),
@@ -1383,7 +1498,7 @@ private fun SectionContainer(
 				trailing.invoke()
 			}
 		}
-		Spacer(Modifier.height(8.dp))
+		Spacer(Modifier.height(12.dp))
 		content()
 	}
 }
@@ -1499,10 +1614,11 @@ private fun HourlyStackedBarChart(
 
 		Spacer(Modifier.height(8.dp))
 
+		val gridLineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
 		Canvas(
 			modifier = Modifier
 				.fillMaxWidth()
-				.height(140.dp)
+				.height(176.dp)
 				.pointerInput(series, selectedHourEpoch) {
 					fun xToIndex(x: Float): Int {
 						val slotW = (size.width / series.size.toFloat()).coerceAtLeast(1f)
@@ -1530,21 +1646,28 @@ private fun HourlyStackedBarChart(
 		) {
 			val count = series.size
 			val slotW = size.width / count.toFloat()
-			val barW = (slotW * 0.68f).coerceAtLeast(3f)
+			val barW = (slotW * 0.64f).coerceAtLeast(3f)
 			val padX = (slotW - barW) / 2f
-			val maxH = size.height
+			val maxH = size.height - 4.dp.toPx()
+			val barCorner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
 			val curSel = selectedIdx
+
+			for (step in 1..3) {
+				val gy = maxH * (step / 4f)
+				drawLine(gridLineColor, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1.dp.toPx())
+			}
+			drawLine(gridLineColor, Offset(0f, maxH), Offset(size.width, maxH), strokeWidth = 1.dp.toPx())
 
 			for (i in 0 until count) {
 				val isSelected = curSel == i
-				val alphaScale = if (curSel == null || isSelected) 1f else 0.42f
+				val alphaScale = if (curSel == null || isSelected) 1f else 0.36f
 				val slotX = i * slotW
 				if (isSelected) {
 					drawRoundRect(
 						color = highlightSlotColor,
 						topLeft = Offset(slotX, 0f),
-						size = Size(slotW, maxH),
-						cornerRadius = CornerRadius(4f, 4f),
+						size = Size(slotW, size.height),
+						cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
 					)
 				}
 
@@ -1554,23 +1677,23 @@ private fun HourlyStackedBarChart(
 				if (tot <= 0L) {
 					drawRoundRect(
 						color = emptyBarColor.copy(alpha = alphaScale),
-						topLeft = Offset(x, maxH - 3f),
-						size = Size(barW, 3f),
-						cornerRadius = CornerRadius(2f, 2f),
+						topLeft = Offset(x, maxH - 2.dp.toPx()),
+						size = Size(barW, 2.dp.toPx()),
+						cornerRadius = barCorner,
 					)
 					continue
 				}
 
-				val totalBarH = ((tot.toFloat() / peak.toFloat()) * (maxH - 6f)).coerceAtLeast(4f)
+				val totalBarH = ((tot.toFloat() / peak.toFloat()) * (maxH - 4.dp.toPx())).coerceAtLeast(3.dp.toPx())
 				val blockedH = (b.blockedCount.toFloat() / tot.toFloat()) * totalBarH
 				val allowedH = totalBarH - blockedH
 
 				if (allowedH > 0.5f) {
 					drawRoundRect(
-						color = allowedColor.copy(alpha = 0.78f * alphaScale),
+						color = allowedColor.copy(alpha = 0.72f * alphaScale),
 						topLeft = Offset(x, maxH - totalBarH),
 						size = Size(barW, allowedH),
-						cornerRadius = CornerRadius(3f, 3f),
+						cornerRadius = barCorner,
 					)
 				}
 				if (blockedH > 0.5f) {
@@ -1578,19 +1701,19 @@ private fun HourlyStackedBarChart(
 						color = blockedColor.copy(alpha = alphaScale),
 						topLeft = Offset(x, maxH - blockedH),
 						size = Size(barW, blockedH),
-						cornerRadius = CornerRadius(3f, 3f),
+						cornerRadius = barCorner,
 					)
 				}
 			}
 		}
 
-		Spacer(Modifier.height(4.dp))
+		Spacer(Modifier.height(6.dp))
 		Row(
 			horizontalArrangement = Arrangement.SpaceBetween,
 			modifier = Modifier.fillMaxWidth(),
 		) {
 			for (lbl in axisLabels) {
-				Text(lbl, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+				Text(lbl, style = MonoTabular, fontSize = 10.sp, color = LocalMutedTextColor.current, maxLines = 1)
 			}
 		}
 	}

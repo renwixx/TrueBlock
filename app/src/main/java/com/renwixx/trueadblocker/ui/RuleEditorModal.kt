@@ -143,9 +143,9 @@ fun RuleEditorDialog(
 		properties = DialogProperties(usePlatformDefaultWidth = false),
 	) {
 		Surface(
-			shape = RoundedCornerShape(20.dp),
+			shape = RoundedCornerShape(16.dp),
 			color = MaterialTheme.colorScheme.surface,
-			tonalElevation = 6.dp,
+			tonalElevation = 4.dp,
 			modifier = Modifier
 				.fillMaxWidth(0.94f)
 				.padding(vertical = 16.dp),
@@ -154,12 +154,12 @@ fun RuleEditorDialog(
 				modifier = Modifier
 					.fillMaxWidth()
 					.verticalScroll(rememberScrollState())
-					.padding(horizontal = 18.dp, vertical = 16.dp),
+					.padding(horizontal = 20.dp, vertical = 16.dp),
 			) {
 				Text(
 					text = if (initialRule != null) t.ruleEditTitle else t.ruleNewTitle,
-					fontSize = 19.sp,
-					fontWeight = FontWeight.Bold,
+					fontSize = 18.sp,
+					fontWeight = FontWeight.SemiBold,
 				)
 
 				Spacer(Modifier.height(12.dp))
