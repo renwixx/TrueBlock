@@ -223,16 +223,6 @@ data class DailyBucket(
 )
 
 @Immutable
-data class RetryStormRow(
-	val host: String,
-	val appPkg: String,
-	val blockedLastHour: Long,
-	val firstTs: Long,
-	val lastTs: Long,
-	val lastRule: String,
-)
-
-@Immutable
 @Entity(
 	tableName = "app_traffic_stats",
 	indices = [
@@ -954,33 +944,6 @@ interface TrafficDao {
 		"""
 	)
 	suspend fun getTopAppsBreakdownDailySince(sinceDay: Long, sinceTs: Long, limit: Int = 60): List<AppTrafficRow>
-
-	@Query(
-		"""
-		SELECT
-			host AS host,
-			appPkg AS appPkg,
-			COUNT(*) AS blockedLastHour,
-			MIN(ts) AS firstTs,
-			MAX(ts) AS lastTs,
-			MAX(matchedRule) AS lastRule
-		FROM traffic_raw
-		WHERE isBlocked = 1
-		AND host != ''
-		AND ts >= :sinceTs
-		AND (:appPkg = '' OR appPkg = :appPkg)
-		GROUP BY host, appPkg
-		HAVING COUNT(*) >= :minHits
-		ORDER BY COUNT(*) DESC
-		LIMIT :limit
-		"""
-	)
-	suspend fun getRetryStormsSince(
-		sinceTs: Long,
-		appPkg: String = "",
-		minHits: Int = 30,
-		limit: Int = 12,
-	): List<RetryStormRow>
 
 	@Query(
 		"""

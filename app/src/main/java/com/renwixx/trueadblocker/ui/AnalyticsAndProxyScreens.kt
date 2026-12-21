@@ -1,6 +1,5 @@
 package com.renwixx.trueadblocker.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,13 +31,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Refresh
@@ -138,7 +134,6 @@ fun AnalyticsScreen(
 	val topParams by vm.topTrackerParams.collectAsState()
 	val hourly by vm.hourlyBuckets.collectAsState()
 	val daily by vm.dailyBuckets.collectAsState()
-	val retryStorms by vm.retryStorms.collectAsState()
 	val aFilter by vm.analyticsFilter.collectAsState()
 	val scopeSummary by vm.analyticsScopeSummary.collectAsState()
 	val loggedApps by vm.loggedApps.collectAsState()
@@ -152,7 +147,6 @@ fun AnalyticsScreen(
 	var isParamEditorOpen by remember { mutableStateOf(false) }
 	var isChartAppPickerOpen by remember { mutableStateOf(false) }
 	var isExcludeAppsOpen by remember { mutableStateOf(false) }
-	var isRetryStormsExpanded by remember { mutableStateOf(false) }
 	var appSearchQuery by remember { mutableStateOf("") }
 	var isInitialLoaded by remember { mutableStateOf(false) }
 
@@ -196,9 +190,6 @@ fun AnalyticsScreen(
 	val fmt = remember { NumberFormat.getIntegerInstance(Locale.US) }
 	val chartFilterLabel = remember(aFilter.appPkg, labelRev, m.allApps) {
 		if (aFilter.appPkg.isEmpty()) m.allApps else vm.appLabelFast(aFilter.appPkg)
-	}
-	val stormHostSet = remember(retryStorms) {
-		retryStorms.map { it.host.lowercase() }.toHashSet()
 	}
 
 	val sortedTopApps = remember(topApps, aFilter.appSortMode, appSearchQuery, labelRev) {
@@ -552,137 +543,6 @@ fun AnalyticsScreen(
 			}
 		}
 
-		if (retryStorms.isNotEmpty()) {
-			Spacer(Modifier.height(16.dp))
-			Column(
-				modifier = Modifier
-					.fillMaxWidth()
-					.clip(RoundedCornerShape(12.dp))
-					.background(MaterialTheme.colorScheme.surface)
-					.border(1.dp, ShieldAmber.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-					.padding(16.dp),
-			) {
-				Row(
-					verticalAlignment = Alignment.CenterVertically,
-					modifier = Modifier
-						.fillMaxWidth()
-						.clip(RoundedCornerShape(8.dp))
-						.clickable { isRetryStormsExpanded = !isRetryStormsExpanded },
-				) {
-					Icon(
-						imageVector = Icons.Default.Bolt,
-						contentDescription = null,
-						tint = ShieldAmber,
-						modifier = Modifier.size(18.dp),
-					)
-					Spacer(Modifier.width(8.dp))
-					Text(
-						text = "${t.retryStormTitle} (${retryStorms.size})",
-						style = TabularSans,
-						fontWeight = FontWeight.SemiBold,
-						fontSize = 14.sp,
-						color = ShieldAmber,
-						modifier = Modifier.weight(1f),
-					)
-					Icon(
-						imageVector = if (isRetryStormsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-						contentDescription = null,
-						tint = ShieldAmber,
-						modifier = Modifier.size(20.dp),
-					)
-				}
-				AnimatedVisibility(visible = isRetryStormsExpanded) {
-					Column(modifier = Modifier.fillMaxWidth()) {
-						Spacer(Modifier.height(4.dp))
-						Text(
-							text = t.retryStormDesc,
-							fontSize = 11.sp,
-							color = MaterialTheme.colorScheme.onSurfaceVariant,
-						)
-						Spacer(Modifier.height(8.dp))
-						for ((idx, storm) in retryStorms.take(8).withIndex()) {
-							if (idx > 0)
-								HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-							val stormAppLabel = remember(storm.appPkg, labelRev) {
-								if (storm.appPkg.isEmpty()) "" else vm.appLabelFast(storm.appPkg)
-							}
-							val isHighStorm = storm.blockedLastHour >= 100L
-							val spanSec = ((storm.lastTs - storm.firstTs) / 1000.0).coerceAtLeast(1.0)
-							val avgIntervalSec = if (storm.blockedLastHour > 1L) spanSec / (storm.blockedLastHour - 1L).toDouble() else spanSec
-							val intervalText = if (avgIntervalSec < 60.0) {
-								"~%.1fs".format(Locale.US, avgIntervalSec)
-							} else {
-								"~%.1f${m.minShort}".format(Locale.US, avgIntervalSec / 60.0)
-							}
-							val isExcluded = storm.appPkg.isNotEmpty() && aFilter.excludedApps.contains(storm.appPkg)
-
-							Row(
-								verticalAlignment = Alignment.CenterVertically,
-								modifier = Modifier
-									.fillMaxWidth()
-									.clip(RoundedCornerShape(8.dp))
-									.clickable { onOpenDomainActivity(storm.host) }
-									.padding(vertical = 6.dp, horizontal = 2.dp),
-							) {
-								Column(modifier = Modifier.weight(1f)) {
-									Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-										Text(
-											text = storm.host,
-											fontWeight = FontWeight.SemiBold,
-											fontSize = 12.5.sp,
-											maxLines = 1,
-											overflow = TextOverflow.Ellipsis,
-											modifier = Modifier.weight(1f, fill = false),
-										)
-										Box(
-											modifier = Modifier
-												.clip(RoundedCornerShape(5.dp))
-												.background((if (isHighStorm) ShieldRed else ShieldAmber).copy(alpha = 0.16f))
-												.padding(horizontal = 5.dp, vertical = 1.dp),
-										) {
-											Text(
-												text = "${fmt.format(storm.blockedLastHour)}${t.chartPerHrSuffix}",
-												fontSize = 10.sp,
-												fontWeight = FontWeight.Bold,
-												color = if (isHighStorm) ShieldRed else ShieldAmber,
-												maxLines = 1,
-												softWrap = false,
-											)
-										}
-									}
-									val sub = buildString {
-										if (stormAppLabel.isNotEmpty())
-											append(stormAppLabel).append(" • ")
-										append("${t.retryEveryPrefix} $intervalText")
-									}
-									Text(
-										text = sub,
-										fontSize = 11.sp,
-										color = MaterialTheme.colorScheme.onSurfaceVariant,
-										maxLines = 1,
-										overflow = TextOverflow.Ellipsis,
-									)
-								}
-								if (storm.appPkg.isNotEmpty() && aFilter.appPkg.isEmpty()) {
-									IconButton(
-										onClick = { vm.toggleAnalyticsExcludedApp(storm.appPkg) },
-										modifier = Modifier.size(32.dp),
-									) {
-										Icon(
-											imageVector = if (isExcluded) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-											contentDescription = t.excludeAppsChip,
-											tint = if (isExcluded) accent else ShieldAmber,
-											modifier = Modifier.size(18.dp),
-										)
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-
 		Spacer(Modifier.height(16.dp))
 
 		SectionContainer(
@@ -943,22 +803,12 @@ fun AnalyticsScreen(
 							.clickable { onOpenDomainActivity(d.host) }
 							.padding(vertical = 5.dp, horizontal = 2.dp),
 					) {
-						val isStormHost = stormHostSet.contains(d.host.lowercase())
 						Row(verticalAlignment = Alignment.CenterVertically) {
-							if (isStormHost) {
-								Icon(
-									imageVector = Icons.Default.Bolt,
-									contentDescription = null,
-									tint = ShieldAmber,
-									modifier = Modifier.size(14.dp),
-								)
-								Spacer(Modifier.width(4.dp))
-							}
 							Text(
 								text = d.host,
 								fontWeight = FontWeight.Medium,
 								fontSize = 13.sp,
-								color = if (isStormHost) ShieldAmber else MaterialTheme.colorScheme.onSurface,
+								color = MaterialTheme.colorScheme.onSurface,
 								maxLines = 1,
 								overflow = TextOverflow.Ellipsis,
 								modifier = Modifier.weight(1f),

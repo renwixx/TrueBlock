@@ -34,7 +34,6 @@ import com.renwixx.trueadblocker.data.MODE_EXACT
 import com.renwixx.trueadblocker.data.MODE_WILDCARD
 import com.renwixx.trueadblocker.data.ProxyProfile
 import com.renwixx.trueadblocker.data.RawLog
-import com.renwixx.trueadblocker.data.RetryStormRow
 import com.renwixx.trueadblocker.data.RuleSourceStatRow
 import com.renwixx.trueadblocker.data.TrackerParamStat
 import com.renwixx.trueadblocker.data.escapeSqlLike
@@ -194,9 +193,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 	private val _dailyBuckets = MutableStateFlow<List<DailyBucket>>(emptyList())
 	val dailyBuckets: StateFlow<List<DailyBucket>> = _dailyBuckets.asStateFlow()
-
-	private val _retryStorms = MutableStateFlow<List<RetryStormRow>>(emptyList())
-	val retryStorms: StateFlow<List<RetryStormRow>> = _retryStorms.asStateFlow()
 
 	private val _analyticsFilter = MutableStateFlow(AnalyticsFilterState())
 	val analyticsFilter: StateFlow<AnalyticsFilterState> = _analyticsFilter.asStateFlow()
@@ -648,13 +644,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 				.map { (name, pair) -> RuleSourceStatRow(name, pair.first, pair.second) }
 				.sortedByDescending { it.blockedHits }
 				.take(12)
-
-			_retryStorms.value = _db.trafficDao().getRetryStormsSince(
-				sinceTs = now - 3_600_000L,
-				appPkg = appPkg,
-				minHits = 30,
-				limit = 12,
-			)
 		}
 	}
 
