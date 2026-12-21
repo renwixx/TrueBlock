@@ -1,5 +1,6 @@
 package com.renwixx.trueadblocker.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,11 +36,15 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.UnfoldLess
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -140,9 +145,15 @@ fun AnalyticsScreen(
 	val topApps by vm.topAppsBreakdown.collectAsState()
 	val topDomains by vm.topDomainsBreakdown.collectAsState()
 	val topRuleSources by vm.topRuleSources.collectAsState()
+	val collapsedSections by vm.collapsedAnalyticsSections.collectAsState()
 	val cfg by vm.config.collectAsState()
 	val labelRev by vm.labelRevision.collectAsState()
 	val accent = MaterialTheme.colorScheme.primary
+
+	val allCollapsibleKeys = remember {
+		setOf("chart", "top_apps", "top_domains", "rule_sources", "stripped_params")
+	}
+	val areAllCollapsed = allCollapsibleKeys.all { collapsedSections.contains(it) }
 
 	var isParamEditorOpen by remember { mutableStateOf(false) }
 	var isChartAppPickerOpen by remember { mutableStateOf(false) }
@@ -218,8 +229,17 @@ fun AnalyticsScreen(
 
 	Column(modifier = Modifier.fillMaxSize()) {
 		ScreenHeader(title = t.analyticsTitle) {
+			IconButton(
+				onClick = { vm.setAllAnalyticsSectionsCollapsed(allCollapsibleKeys, !areAllCollapsed) },
+			) {
+				Icon(
+					imageVector = if (areAllCollapsed) Icons.Default.UnfoldMore else Icons.Default.UnfoldLess,
+					contentDescription = null,
+					modifier = Modifier.size(20.dp),
+				)
+			}
 			IconButton(onClick = { vm.refreshAnalytics() }) {
-				Icon(Icons.Default.Refresh, contentDescription = null)
+				Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
 			}
 		}
 
@@ -497,6 +517,9 @@ fun AnalyticsScreen(
 			} else {
 				t.chartTitle24h
 			},
+			isCollapsible = true,
+			isExpanded = !collapsedSections.contains("chart"),
+			onToggleExpand = { vm.toggleAnalyticsSection("chart") },
 			trailing = {
 				FilterChip(
 					selected = aFilter.appPkg.isNotEmpty(),
@@ -547,6 +570,10 @@ fun AnalyticsScreen(
 
 		SectionContainer(
 			title = if (activeSliceLabel.isNotEmpty()) "${t.topAppsTitle} • $activeSliceLabel" else t.topAppsTitle,
+			isCollapsible = true,
+			isExpanded = !collapsedSections.contains("top_apps"),
+			countBadge = if (sortedTopApps.isNotEmpty()) sortedTopApps.size.toString() else "",
+			onToggleExpand = { vm.toggleAnalyticsSection("top_apps") },
 			trailing = if (isTimeSliceActive) {
 				{
 					IconButton(
@@ -741,6 +768,10 @@ fun AnalyticsScreen(
 
 		SectionContainer(
 			title = if (activeSliceLabel.isNotEmpty()) "${t.topDomainsTitle} • $activeSliceLabel" else t.topDomainsTitle,
+			isCollapsible = true,
+			isExpanded = !collapsedSections.contains("top_domains"),
+			countBadge = if (topDomains.isNotEmpty()) topDomains.size.toString() else "",
+			onToggleExpand = { vm.toggleAnalyticsSection("top_domains") },
 			trailing = {
 				Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
 					FilterChip(
@@ -855,7 +886,13 @@ fun AnalyticsScreen(
 
 		Spacer(Modifier.height(16.dp))
 
-		SectionContainer(title = t.topRuleSourcesTitle) {
+		SectionContainer(
+			title = t.topRuleSourcesTitle,
+			isCollapsible = true,
+			isExpanded = !collapsedSections.contains("rule_sources"),
+			countBadge = if (topRuleSources.isNotEmpty()) topRuleSources.size.toString() else "",
+			onToggleExpand = { vm.toggleAnalyticsSection("rule_sources") },
+		) {
 			if (topRuleSources.isEmpty()) {
 				Text(
 					text = t.topRuleSourcesEmpty,
@@ -903,6 +940,10 @@ fun AnalyticsScreen(
 
 		SectionContainer(
 			title = t.strippedParamsTitle,
+			isCollapsible = true,
+			isExpanded = !collapsedSections.contains("stripped_params"),
+			countBadge = if (topParams.isNotEmpty()) topParams.size.toString() else "",
+			onToggleExpand = { vm.toggleAnalyticsSection("stripped_params") },
 			trailing = {
 				Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
 					TextButton(onClick = { isParamEditorOpen = true }) {
@@ -1323,6 +1364,10 @@ private fun CompactKpiCell(
 @Composable
 private fun SectionContainer(
 	title: String,
+	isCollapsible: Boolean = false,
+	isExpanded: Boolean = true,
+	countBadge: String = "",
+	onToggleExpand: (() -> Unit)? = null,
 	trailing: (@Composable () -> Unit)? = null,
 	content: @Composable () -> Unit,
 ) {
@@ -1334,7 +1379,20 @@ private fun SectionContainer(
 			.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
 			.padding(16.dp),
 	) {
-		Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+		Row(
+			verticalAlignment = Alignment.CenterVertically,
+			modifier = Modifier
+				.fillMaxWidth()
+				.then(
+					if (isCollapsible && onToggleExpand != null) {
+						Modifier
+							.clip(RoundedCornerShape(8.dp))
+							.clickable(onClick = onToggleExpand)
+					} else {
+						Modifier
+					}
+				),
+		) {
 			Text(
 				text = title,
 				fontWeight = FontWeight.SemiBold,
@@ -1343,13 +1401,42 @@ private fun SectionContainer(
 				overflow = TextOverflow.Ellipsis,
 				modifier = Modifier.weight(1f),
 			)
-			if (trailing != null) {
+			if (countBadge.isNotEmpty()) {
+				Spacer(Modifier.width(8.dp))
+				Text(
+					text = countBadge,
+					style = MonoTabular,
+					fontSize = 12.sp,
+					color = LocalMutedTextColor.current,
+					maxLines = 1,
+					softWrap = false,
+				)
+			}
+			if (trailing != null && isExpanded) {
 				Spacer(Modifier.width(8.dp))
 				trailing.invoke()
 			}
+			if (isCollapsible) {
+				Spacer(Modifier.width(4.dp))
+				Icon(
+					imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+					contentDescription = null,
+					tint = LocalMutedTextColor.current,
+					modifier = Modifier.size(20.dp),
+				)
+			}
 		}
-		Spacer(Modifier.height(12.dp))
-		content()
+		if (isCollapsible) {
+			AnimatedVisibility(visible = isExpanded) {
+				Column(modifier = Modifier.fillMaxWidth()) {
+					Spacer(Modifier.height(12.dp))
+					content()
+				}
+			}
+		} else {
+			Spacer(Modifier.height(12.dp))
+			content()
+		}
 	}
 }
 

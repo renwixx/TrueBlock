@@ -212,6 +212,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	private val _topRuleSources = MutableStateFlow<List<RuleSourceStatRow>>(emptyList())
 	val topRuleSources: StateFlow<List<RuleSourceStatRow>> = _topRuleSources.asStateFlow()
 
+	private val _collapsedAnalyticsSections = MutableStateFlow<Set<String>>(emptySet())
+	val collapsedAnalyticsSections: StateFlow<Set<String>> = _collapsedAnalyticsSections.asStateFlow()
+
 	private val _testingProxyId = MutableStateFlow("")
 	val testingProxyId: StateFlow<String> = _testingProxyId.asStateFlow()
 
@@ -430,6 +433,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 	fun clearAnalyticsExcludedApps() {
 		updateAnalyticsFilter { it.copy(excludedApps = emptySet()) }
+	}
+
+	fun toggleAnalyticsSection(sectionKey: String) {
+		val cur = _collapsedAnalyticsSections.value
+		_collapsedAnalyticsSections.value = if (cur.contains(sectionKey)) cur - sectionKey else cur + sectionKey
+	}
+
+	fun setAllAnalyticsSectionsCollapsed(keys: Set<String>, isCollapseAll: Boolean) {
+		_collapsedAnalyticsSections.value = if (isCollapseAll) keys else emptySet()
 	}
 
 	fun updateAnalyticsFilter(transform: (AnalyticsFilterState) -> AnalyticsFilterState) {
