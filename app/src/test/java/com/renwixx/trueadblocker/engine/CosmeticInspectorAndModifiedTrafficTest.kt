@@ -679,4 +679,51 @@ class CosmeticInspectorAndModifiedTrafficTest {
 			assertTrue(js.contains("touch-action:pan-x pan-y!important"))
 		}
 	}
+
+	@Test
+	fun cosmeticPlanIsolatesDomainAndCustomSelectorsAndFiltersMalformedOnes() = runBlocking {
+		val engine = RuleEngine(ctx, db)
+		val listContent = """
+			reddit.com##shreddit-comments-page-ad
+			reddit.com##.promotedlink:not([style^="height: 1px;"])
+			reddit.com##[data-faceplate-tracking-context*="\"promoted\":true"]
+			reddit.com##div:remove-attr(hidden)
+		""".trimIndent()
+		engine.importLocalListFile("reddit_cosmetic_test", "Reddit Cosmetic", listContent)
+
+		val plan = engine.cosmeticPlanForHost(
+			rawHost = "www.reddit.com",
+			maxGeneric = 0,
+			customCss = "",
+			userDomainSelectors = mapOf(
+				"reddit.com" to linkedSetOf(
+					"button.px-\\[var\\(--rem10\\)\\]",
+					"div:has(> shreddit-ad-post)",
+					"/html/body/div[1]/button",
+					"div[unclosed",
+					"a;bad",
+				),
+			),
+		)
+
+		// Extended :remove-attr() rejected from blocklist; valid selectors with quoted ; and escaped quotes accepted
+		assertEquals(
+			listOf(
+				"shreddit-comments-page-ad",
+				".promotedlink:not([style^=\"height: 1px;\"])",
+				"[data-faceplate-tracking-context*=\"\\\"promoted\\\":true\"]",
+			),
+			plan.activeDomainSelectors,
+		)
+		// XPath, unbalanced bracket, and unquoted semicolon rejected from custom; escaped Tailwind and :has() kept
+		assertEquals(
+			listOf("button.px-\\[var\\(--rem10\\)\\]", "div:has(> shreddit-ad-post)"),
+			plan.activeCustomDomainSelectors,
+		)
+		// Every domain and custom selector is its own isolated CSS rule (not comma-merged into one fragile rule)
+		assertTrue(plan.compiledCss.contains("shreddit-comments-page-ad{display:none!important}"))
+		assertTrue(plan.compiledCss.contains("button.px-\\[var\\(--rem10\\)\\]{display:none!important}"))
+		assertTrue(plan.compiledCss.contains("div:has(> shreddit-ad-post){display:none!important}"))
+		assertEquals(plan.compiledCss, plan.domainAndCustomCss)
+	}
 }

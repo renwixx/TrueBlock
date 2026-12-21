@@ -184,6 +184,7 @@ class RuleEngine(
 		val excludedSelectors: Set<String> = emptySet(),
 		val customCss: String = "",
 		val compiledCss: String = "",
+		val domainAndCustomCss: String = "",
 	) {
 		val totalActiveSelectors: Int
 			get() = activeDomainSelectors.size + activeCustomDomainSelectors.size + activeGenericSelectors.size
@@ -259,13 +260,13 @@ class RuleEngine(
 			)
 		}
 
-		val activeDomain = allListDomain.filterNot { excluded.contains(it) }
+		val activeDomain = allListDomain.filter { sel ->
+			!excluded.contains(sel) && isBalancedAndSafeCssSelector(sel)
+		}
 		val activeCustom = customDomain.filter { sel ->
 			!excluded.contains(sel) &&
 				sel.length <= 512 &&
-				!sel.contains('{') &&
-				!sel.contains('}') &&
-				!sel.contains('<')
+				isBalancedAndSafeCssSelector(sel)
 		}
 
 		val activeGeneric: List<String>
@@ -279,39 +280,43 @@ class RuleEngine(
 				genericCss = if (cur.first == cap && cur.second.isNotEmpty()) {
 					cur.second
 				} else {
-					val built = "${slice.joinToString(",")}{display:none!important}"
+					val built = compileChunkedHideCss(slice, GENERIC_CSS_CHUNK_SIZE)
 					ls.cachedGenericCss = cap to built
 					built
 				}
 			} else {
 				val filtered = slice.filterNot { excluded.contains(it) }
 				activeGeneric = filtered
-				genericCss = if (filtered.isEmpty()) "" else "${filtered.joinToString(",")}{display:none!important}"
+				genericCss = compileChunkedHideCss(filtered, GENERIC_CSS_CHUNK_SIZE)
 			}
 		} else {
 			activeGeneric = emptyList()
 			genericCss = ""
 		}
 
+		// Isolate each domain/custom selector into its own CSS rule so one invalid selector never voids the rest
 		val combinedDomain = LinkedHashSet<String>(activeDomain.size + activeCustom.size).apply {
 			addAll(activeDomain)
 			addAll(activeCustom)
 		}
-		val domainCss = if (combinedDomain.isNotEmpty()) {
-			"${combinedDomain.joinToString(",")}{display:none!important}"
-		} else {
-			""
-		}
+		val domainCss = compileChunkedHideCss(combinedDomain.toList(), chunkSize = 1)
 
 		val extra = customCss.trim()
-		val compiled = if (genericCss.isEmpty() && domainCss.isEmpty() && extra.isEmpty()) {
+		val domainAndCustom = if (domainCss.isEmpty() && extra.isEmpty()) {
 			""
 		} else {
-			buildString(genericCss.length + domainCss.length + extra.length + 4) {
-				append(genericCss)
+			buildString(domainCss.length + extra.length + 2) {
 				append(domainCss)
 				if (extra.isNotEmpty())
 					append(extra)
+			}
+		}
+		val compiled = if (genericCss.isEmpty() && domainAndCustom.isEmpty()) {
+			""
+		} else {
+			buildString(genericCss.length + domainAndCustom.length + 2) {
+				append(genericCss)
+				append(domainAndCustom)
 			}
 		}
 
@@ -326,6 +331,7 @@ class RuleEngine(
 			excludedSelectors = excluded,
 			customCss = extra,
 			compiledCss = compiled,
+			domainAndCustomCss = domainAndCustom,
 		)
 	}
 
@@ -1529,6 +1535,7 @@ class RuleEngine(
 		private const val BIN_MAGIC = 0x54424C33
 		private const val BIN_VERSION = 3
 		private const val MAX_GENERIC_COSMETICS = 5000
+		private const val GENERIC_CSS_CHUNK_SIZE = 16
 		private const val MAX_BLOCKLIST_BYTES = 150L * 1024L * 1024L
 
 		const val RES_SCRIPT = 1 shl 0
@@ -2071,15 +2078,77 @@ class RuleEngine(
 			}
 		}
 
+		internal fun compileChunkedHideCss(selectors: List<String>, chunkSize: Int): String {
+			if (selectors.isEmpty())
+				return ""
+			val step = chunkSize.coerceAtLeast(1)
+			val sb = StringBuilder(selectors.size * 36)
+			var i = 0
+			while (i < selectors.size) {
+				val end = minOf(i + step, selectors.size)
+				for (j in i until end) {
+					if (j > i)
+						sb.append(',')
+					sb.append(selectors[j])
+				}
+				sb.append("{display:none!important}")
+				i = end
+			}
+			return sb.toString()
+		}
+
+		internal fun isBalancedAndSafeCssSelector(rawSel: String): Boolean {
+			val sel = rawSel.trim()
+			if (sel.isEmpty() || sel.startsWith(',') || sel.endsWith(',') || sel.startsWith('/'))
+				return false
+			var inSingle = false
+			var inDouble = false
+			var escaped = false
+			var parenDepth = 0
+			var bracketDepth = 0
+			for (c in sel) {
+				if (escaped) {
+					escaped = false
+					continue
+				}
+				if (c == '\\') {
+					escaped = true
+					continue
+				}
+				if (inSingle) {
+					if (c == '\'') inSingle = false
+					continue
+				}
+				if (inDouble) {
+					if (c == '"') inDouble = false
+					continue
+				}
+				when (c) {
+					'\'' -> inSingle = true
+					'"' -> inDouble = true
+					'(' -> parenDepth++
+					')' -> {
+						parenDepth--
+						if (parenDepth < 0) return false
+					}
+					'[' -> bracketDepth++
+					']' -> {
+						bracketDepth--
+						if (bracketDepth < 0) return false
+					}
+					'{', '}', '<', ';', '\r', '\n' -> return false
+				}
+			}
+			return !escaped && !inSingle && !inDouble && parenDepth == 0 && bracketDepth == 0
+		}
+
 		private fun isStandardCssSelector(sel: String): Boolean {
 			if (sel.length !in 2..220)
 				return false
 			if (sel.startsWith("+js(") || sel.startsWith('^') || sel.startsWith("script:"))
 				return false
-			for (c in sel) {
-				if (c == '<' || c == '{' || c == '}' || c == ';' || c == '\r' || c == '\n')
-					return false
-			}
+			if (!isBalancedAndSafeCssSelector(sel))
+				return false
 			val lower = sel.lowercase()
 			if (
 				lower.contains(":has(") ||
@@ -2089,8 +2158,19 @@ class RuleEngine(
 				lower.contains(":matches-css(") ||
 				lower.contains(":matches-attr(") ||
 				lower.contains(":matches-path(") ||
+				lower.contains(":matches-media(") ||
+				lower.contains(":min-text-length(") ||
+				lower.contains(":watch-attr(") ||
+				lower.contains(":others(") ||
+				lower.contains(":nth-ancestor(") ||
 				lower.contains(":upward(") ||
 				lower.contains(":remove(") ||
+				lower.contains(":remove-attr(") ||
+				lower.contains(":remove-class(") ||
+				lower.contains(":shadow(") ||
+				lower.contains("::shadow") ||
+				lower.contains("/deep/") ||
+				lower.contains(">>>") ||
 				lower.contains(":-abp-") ||
 				lower.contains(":contains(")
 			) {

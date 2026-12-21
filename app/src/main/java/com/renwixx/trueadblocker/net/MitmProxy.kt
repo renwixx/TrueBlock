@@ -663,9 +663,11 @@ class MitmProxy(
 					null
 				}
 				val cosmeticCss = cosmeticPlan?.compiledCss.orEmpty()
+				val cosmeticTailCss = cosmeticPlan?.domainAndCustomCss.orEmpty()
 
 				val isForceGzip = cosmeticCss.isNotEmpty() && clientAcceptsGzip(req)
 				val isStripAeForCosmetic = cosmeticCss.isNotEmpty() && !isForceGzip
+				val isStripCondCache = cosmeticCss.isNotEmpty()
 				val proxyAuthVal = if (isUpstreamForwardHttpProxy && matchedProxy != null) UpstreamProxy.buildBasicProxyAuthHeader(matchedProxy) else ""
 
 				writeForwardedRequestHead(
@@ -676,6 +678,7 @@ class MitmProxy(
 					isTls = isTls,
 					isForceGzipOnly = isForceGzip,
 					isStripAcceptEncoding = isStripAeForCosmetic,
+					isStripConditionalCache = isStripCondCache,
 					isForwardHttpProxy = isUpstreamForwardHttpProxy,
 					proxyAuthHeader = proxyAuthVal,
 					upOut = curUpOut,
@@ -725,6 +728,7 @@ class MitmProxy(
 						isTls = isTls,
 						isForceGzipOnly = isForceGzip,
 						isStripAcceptEncoding = isStripAeForCosmetic,
+						isStripConditionalCache = isStripCondCache,
 						isForwardHttpProxy = isUpstreamForwardHttpProxy,
 						proxyAuthHeader = retryProxyAuth,
 						upOut = curUpOut,
@@ -798,7 +802,7 @@ class MitmProxy(
 				}
 
 				val injectOutcome = if (cosmeticCss.isNotEmpty() && isEligibleHtmlResponse(finalResp)) {
-					forwardAndInjectHtmlResponse(finalResp, cosmeticCss, curUpIn, clientOut)
+					forwardAndInjectHtmlResponse(finalResp, cosmeticCss, cosmeticTailCss, curUpIn, clientOut)
 				} else {
 					clientOut.write(finalResp.rawBytes)
 					clientOut.flush()
@@ -1209,7 +1213,7 @@ class MitmProxy(
 				return false
 			val ce = resp.header("content-encoding").trim().lowercase()
 
-			return ce.isEmpty() || ce == "identity" || ce == "gzip"
+			return ce.isEmpty() || ce == "identity" || ce == "gzip" || ce == "x-gzip" || ce == "deflate"
 		}
 
 		private fun detectHtmlCharset(contentType: String): Charset {
@@ -1224,12 +1228,14 @@ class MitmProxy(
 		private fun forwardAndInjectHtmlResponse(
 			respHead: ParsedHttpHead,
 			cosmeticCss: String,
+			cosmeticTailCss: String,
 			upIn: InputStream,
 			clientOut: OutputStream,
 		): HtmlForwardOutcome {
 			val isKeepAlive = !respHead.header("connection").contains("close", ignoreCase = true)
 			val ce = respHead.header("content-encoding").trim().lowercase()
-			val isGzip = ce == "gzip"
+			val isGzip = ce == "gzip" || ce == "x-gzip"
+			val isDeflate = ce == "deflate"
 			val isChunked = respHead.header("transfer-encoding").contains("chunked", ignoreCase = true)
 			val clStr = respHead.header("content-length")
 
@@ -1252,9 +1258,17 @@ class MitmProxy(
 					isGzipEncoded = isGzip,
 					cssContent = cosmeticCss,
 					charset = detectHtmlCharset(respHead.header("content-type")),
+					isDeflateEncoded = isDeflate,
+					tailCssContent = cosmeticTailCss,
 				)
 				if (injected != null) {
-					writeRebuiltResponseHead(respHead, injected.injectedBytes.size, isRemoveContentEncoding = true, clientOut = clientOut)
+					writeRebuiltResponseHead(
+						respHead = respHead,
+						newContentLength = injected.injectedBytes.size,
+						isRemoveContentEncoding = true,
+						isCosmeticInjected = true,
+						clientOut = clientOut,
+					)
 					clientOut.write(injected.injectedBytes)
 					return HtmlForwardOutcome(isKeepAlive, true, injected.originalHtml)
 				} else {
@@ -1285,13 +1299,27 @@ class MitmProxy(
 							isGzipEncoded = isGzip,
 							cssContent = cosmeticCss,
 							charset = detectHtmlCharset(respHead.header("content-type")),
+							isDeflateEncoded = isDeflate,
+							tailCssContent = cosmeticTailCss,
 						)
 						if (injected != null) {
-							writeRebuiltResponseHead(respHead, injected.injectedBytes.size, isRemoveContentEncoding = true, clientOut = clientOut)
+							writeRebuiltResponseHead(
+								respHead = respHead,
+								newContentLength = injected.injectedBytes.size,
+								isRemoveContentEncoding = true,
+								isCosmeticInjected = true,
+								clientOut = clientOut,
+							)
 							clientOut.write(injected.injectedBytes)
 							return HtmlForwardOutcome(isKeepAlive, true, injected.originalHtml)
 						} else {
-							writeRebuiltResponseHead(respHead, rawBody.size, isRemoveContentEncoding = false, clientOut = clientOut)
+							writeRebuiltResponseHead(
+								respHead = respHead,
+								newContentLength = rawBody.size,
+								isRemoveContentEncoding = false,
+								isCosmeticInjected = false,
+								clientOut = clientOut,
+							)
 							clientOut.write(rawBody)
 							return HtmlForwardOutcome(isKeepAlive, false, "")
 						}
@@ -1323,15 +1351,56 @@ class MitmProxy(
 				}
 			}
 
-			clientOut.write(respHead.rawBytes)
+			// Connection: close response without Content-Length or Transfer-Encoding: buffer up to limit before EOF
+			val eofAcc = ByteArrayOutputStream(32 * 1024)
 			val buf = ByteArray(16 * 1024)
+			var overflowed = false
 			while (true) {
 				val n = upIn.read(buf)
 				if (n <= 0)
 					break
-				clientOut.write(buf, 0, n)
+				if (!overflowed) {
+					if (eofAcc.size() + n > MAX_COSMETIC_HTML_BYTES) {
+						overflowed = true
+						clientOut.write(respHead.rawBytes)
+						if (eofAcc.size() > 0)
+							clientOut.write(eofAcc.toByteArray())
+						clientOut.write(buf, 0, n)
+					} else {
+						eofAcc.write(buf, 0, n)
+					}
+				} else {
+					clientOut.write(buf, 0, n)
+				}
 			}
 
+			if (overflowed)
+				return HtmlForwardOutcome(false, false, "")
+
+			val rawBody = eofAcc.toByteArray()
+			val injected = PrivacySanitizer.injectCosmeticCssIntoHtmlWithOriginal(
+				rawBody = rawBody,
+				isGzipEncoded = isGzip,
+				cssContent = cosmeticCss,
+				charset = detectHtmlCharset(respHead.header("content-type")),
+				isDeflateEncoded = isDeflate,
+				tailCssContent = cosmeticTailCss,
+			)
+			if (injected != null) {
+				writeRebuiltResponseHead(
+					respHead = respHead,
+					newContentLength = injected.injectedBytes.size,
+					isRemoveContentEncoding = true,
+					isCosmeticInjected = true,
+					clientOut = clientOut,
+				)
+				clientOut.write(injected.injectedBytes)
+				return HtmlForwardOutcome(false, true, injected.originalHtml)
+			}
+
+			clientOut.write(respHead.rawBytes)
+			if (rawBody.isNotEmpty())
+				clientOut.write(rawBody)
 			return HtmlForwardOutcome(false, false, "")
 		}
 
@@ -1339,18 +1408,40 @@ class MitmProxy(
 			respHead: ParsedHttpHead,
 			newContentLength: Int,
 			isRemoveContentEncoding: Boolean,
+			isCosmeticInjected: Boolean = false,
 			clientOut: OutputStream,
 		) {
 			val firstLine = String(respHead.rawBytes, Charsets.ISO_8859_1).substringBefore("\r\n")
-			val sb = StringBuilder(respHead.rawBytes.size + 32)
+			val sb = StringBuilder(respHead.rawBytes.size + 96)
 			sb.append(firstLine).append("\r\n")
 			for ((k, v) in respHead.headers) {
 				if (k.equals("content-length", ignoreCase = true) || k.equals("transfer-encoding", ignoreCase = true))
 					continue
 				if (isRemoveContentEncoding && k.equals("content-encoding", ignoreCase = true))
 					continue
+				if (isCosmeticInjected) {
+					if (
+						k.equals("etag", ignoreCase = true) ||
+						k.equals("last-modified", ignoreCase = true) ||
+						k.equals("cache-control", ignoreCase = true) ||
+						k.equals("expires", ignoreCase = true) ||
+						k.equals("pragma", ignoreCase = true)
+					) {
+						continue
+					}
+					if (
+						k.equals("content-security-policy", ignoreCase = true) ||
+						k.equals("content-security-policy-report-only", ignoreCase = true)
+					) {
+						val relaxed = sanitizeHeaderToken(PrivacySanitizer.relaxCspForInlineStyle(v))
+						sb.append(k).append(": ").append(relaxed).append("\r\n")
+						continue
+					}
+				}
 				sb.append(k).append(": ").append(v).append("\r\n")
 			}
+			if (isCosmeticInjected)
+				sb.append("Cache-Control: no-cache, no-store, must-revalidate\r\n")
 			sb.append("Content-Length: ").append(newContentLength).append("\r\n\r\n")
 			clientOut.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
 		}
@@ -1470,6 +1561,7 @@ class MitmProxy(
 			isTls: Boolean,
 			isForceGzipOnly: Boolean,
 			isStripAcceptEncoding: Boolean = false,
+			isStripConditionalCache: Boolean = false,
 			isForwardHttpProxy: Boolean = false,
 			proxyAuthHeader: String = "",
 			upOut: OutputStream,
@@ -1484,6 +1576,8 @@ class MitmProxy(
 			var isAcceptEncWritten = false
 			for ((k, v) in req.headers) {
 				if (k.equals("proxy-connection", ignoreCase = true) || k.equals("proxy-authorization", ignoreCase = true))
+					continue
+				if (isStripConditionalCache && (k.equals("if-none-match", ignoreCase = true) || k.equals("if-modified-since", ignoreCase = true)))
 					continue
 				if (k.equals("host", ignoreCase = true))
 					isHostWritten = true

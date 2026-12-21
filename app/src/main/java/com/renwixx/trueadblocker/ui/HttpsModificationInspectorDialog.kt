@@ -1474,7 +1474,9 @@ private fun buildPickerBootstrapJs(): String {
 			window.__tbPickedEl = null;
 
 			function cssEsc(v) {
-				return String(v).replace(/([^\w-])/g, '\\$1');
+				var s = String(v);
+				if (window.CSS && typeof window.CSS.escape === 'function') return window.CSS.escape(s);
+				return s.replace(/([^\w-])/g, '\\$1').replace(/^(\d)/, '\\3$1 ').replace(/^-(\d)/, '-\\3$1 ');
 			}
 
 			function buildFullXPath(el) {
@@ -1560,8 +1562,8 @@ private fun buildPickerBootstrapJs(): String {
 				var attrs = ['data-ad-slot', 'data-ad', 'data-testid', 'data-component', 'aria-label', 'name', 'role'];
 				for (var a = 0; a < attrs.length; a++) {
 					var val = el.getAttribute && el.getAttribute(attrs[a]);
-					if (val && val.length <= 48) {
-						add(tag + '[' + attrs[a] + '="' + val.replace(/"/g, '\\"') + '"]');
+					if (val && val.length <= 48 && val.indexOf('\n') < 0 && val.indexOf('\r') < 0) {
+						add(tag + '[' + attrs[a] + '="' + val.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]');
 					}
 				}
 				var structural = buildStructuralCssPath(el);

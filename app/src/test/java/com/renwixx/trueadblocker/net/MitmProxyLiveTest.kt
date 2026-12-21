@@ -212,4 +212,94 @@ class MitmProxyLiveTest {
 			upThread.join(1500)
 		}
 	}
+
+	@Test
+	fun liveMitmProxyRelaxesCspStripsConditionalCacheAndInjectsCustomDomainSelectors() = runBlocking {
+		prefs.update {
+			it.copy(
+				isHttpsFiltering = false,
+				isCosmeticFiltering = true,
+				customDomainCosmeticSelectors = mapOf(
+					"example.test" to setOf(".open-app-pill", "shreddit-comments-page-ad"),
+				),
+			)
+		}
+
+		val receivedReqHeaders = StringBuilder()
+		val upstreamSrv = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+		val upPort = upstreamSrv.localPort
+		val upThread = Thread {
+			upstreamSrv.use { srv ->
+				srv.soTimeout = 5000
+				val c = runCatching { srv.accept() }.getOrNull() ?: return@use
+				c.use { sock ->
+					val buf = ByteArray(4096)
+					val n = runCatching { sock.getInputStream().read(buf) }.getOrDefault(-1)
+					if (n <= 0) return@use
+					val reqText = String(buf, 0, n, Charsets.ISO_8859_1)
+					synchronized(receivedReqHeaders) { receivedReqHeaders.append(reqText) }
+					val html = "<html><head><title>R</title></head><body><button class=\"open-app-pill\">Open</button><shreddit-comments-page-ad></shreddit-comments-page-ad></body></html>"
+					val bodyBytes = html.toByteArray(Charsets.UTF_8)
+					val hdr = buildString {
+						append("HTTP/1.1 200 OK\r\n")
+						append("Content-Type: text/html; charset=utf-8\r\n")
+						append("Content-Security-Policy: default-src 'self'; script-src 'nonce-s99'; style-src 'self' 'nonce-st88'\r\n")
+						append("ETag: \"etag-v1\"\r\n")
+						append("Cache-Control: public, max-age=3600\r\n")
+						append("Content-Length: ").append(bodyBytes.size).append("\r\n")
+						append("Connection: close\r\n\r\n")
+					}
+					sock.getOutputStream().write(hdr.toByteArray(Charsets.ISO_8859_1))
+					sock.getOutputStream().write(bodyBytes)
+					sock.getOutputStream().flush()
+				}
+			}
+		}.apply { isDaemon = true; start() }
+
+		val proxy = MitmProxy(
+			_engine = engine,
+			_ca = ca,
+			_prefs = prefs,
+			_traffic = traffic,
+			_cm = null,
+			_pm = null,
+			_protectSocket = { true },
+			_resolveHostIp = { InetAddress.getByName("127.0.0.1") },
+		)
+		val proxyPort = proxy.start()
+
+		try {
+			val resp = sendRawHttp(
+				proxyPort,
+				"GET http://www.example.test:$upPort/thread HTTP/1.1\r\n" +
+					"Host: www.example.test:$upPort\r\n" +
+					"Accept: text/html\r\n" +
+					"If-None-Match: \"etag-v1\"\r\n" +
+					"If-Modified-Since: Mon, 01 Jan 2026 00:00:00 GMT\r\n" +
+					"Connection: close\r\n\r\n",
+			)
+
+			// Conditional cache validators must be stripped so upstream never returns 304 stale pre-rule HTML
+			val forwarded = synchronized(receivedReqHeaders) { receivedReqHeaders.toString() }
+			assertFalse(forwarded.contains("If-None-Match", ignoreCase = true))
+			assertFalse(forwarded.contains("If-Modified-Since", ignoreCase = true))
+
+			// Response CSP relaxes style-src while preserving script-src nonce
+			assertTrue(resp.contains("script-src 'nonce-s99'"))
+			assertTrue(resp.contains("style-src 'self' 'unsafe-inline'"))
+			assertFalse(resp.contains("'nonce-st88'"))
+
+			// Caching disabled on modified HTML so newly added custom selectors apply on reload
+			assertFalse(resp.contains("ETag:", ignoreCase = true))
+			assertTrue(resp.contains("Cache-Control: no-cache, no-store, must-revalidate"))
+
+			// Both head and tail style tags contain isolated rules for custom domain selectors
+			assertTrue(resp.contains("<style id=\"tb-cosmetic\">.open-app-pill{display:none!important}shreddit-comments-page-ad{display:none!important}</style></head>"))
+			assertTrue(resp.contains("<style id=\"tb-cosmetic-end\">.open-app-pill{display:none!important}shreddit-comments-page-ad{display:none!important}</style></body>"))
+		} finally {
+			proxy.stop()
+			runCatching { upstreamSrv.close() }
+			upThread.join(1500)
+		}
+	}
 }
