@@ -151,6 +151,9 @@ data class BlocklistSource(
 	val routeRuleCount: Int = 0,
 	val lastUpdated: Long = 0L,
 	val lastError: String = "",
+	val remoteEtag: String = "",
+	val remoteLastModified: String = "",
+	val hasUpdateAvailable: Boolean = false,
 )
 
 @Immutable
@@ -1311,6 +1314,36 @@ interface BlocklistDao {
 	)
 	suspend fun updateStats(id: String, ruleCount: Int, routeCount: Int, ts: Long, err: String)
 
+	@Query(
+		"""
+		UPDATE blocklist_sources
+		SET ruleCount = :ruleCount,
+			routeRuleCount = :routeCount,
+			lastUpdated = :ts,
+			lastError = :err,
+			remoteEtag = :remoteEtag,
+			remoteLastModified = :remoteLastModified,
+			hasUpdateAvailable = :hasUpdateAvailable
+		WHERE id = :id
+		"""
+	)
+	suspend fun updateSyncResult(
+		id: String,
+		ruleCount: Int,
+		routeCount: Int,
+		ts: Long,
+		err: String,
+		remoteEtag: String,
+		remoteLastModified: String,
+		hasUpdateAvailable: Boolean,
+	)
+
+	@Query("UPDATE blocklist_sources SET hasUpdateAvailable = :hasUpdateAvailable WHERE id = :id")
+	suspend fun setUpdateAvailable(id: String, hasUpdateAvailable: Boolean)
+
+	@Query("UPDATE blocklist_sources SET remoteEtag = :etag, remoteLastModified = :lastModified, hasUpdateAvailable = :hasUpdateAvailable WHERE id = :id")
+	suspend fun updateRemoteVersion(id: String, etag: String, lastModified: String, hasUpdateAvailable: Boolean)
+
 	@Query("DELETE FROM blocklist_sources WHERE id = :id")
 	suspend fun deleteById(id: String)
 
@@ -1542,6 +1575,14 @@ private val MIGRATION_7_8 = object : Migration(7, 8) {
 	}
 }
 
+private val MIGRATION_8_9 = object : Migration(8, 9) {
+	override fun migrate(db: SupportSQLiteDatabase) {
+		db.execSQL("ALTER TABLE `blocklist_sources` ADD COLUMN `remoteEtag` TEXT NOT NULL DEFAULT ''")
+		db.execSQL("ALTER TABLE `blocklist_sources` ADD COLUMN `remoteLastModified` TEXT NOT NULL DEFAULT ''")
+		db.execSQL("ALTER TABLE `blocklist_sources` ADD COLUMN `hasUpdateAvailable` INTEGER NOT NULL DEFAULT 0")
+	}
+}
+
 @Database(
 	entities = [
 		AggregatedLog::class,
@@ -1555,7 +1596,7 @@ private val MIGRATION_7_8 = object : Migration(7, 8) {
 		DailyAppBucket::class,
 		AppTrafficStatEntity::class,
 	],
-	version = 8,
+	version = 9,
 	exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1577,7 +1618,7 @@ abstract class AppDatabase : RoomDatabase() {
 					AppDatabase::class.java,
 					"true_adblocker.db",
 				)
-					.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+					.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
 					.setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
 					.fallbackToDestructiveMigrationOnDowngrade()
 					.build()

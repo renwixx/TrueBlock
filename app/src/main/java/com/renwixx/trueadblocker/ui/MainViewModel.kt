@@ -227,6 +227,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	private val _isRepoFilesLoading = MutableStateFlow(false)
 	val isRepoFilesLoading: StateFlow<Boolean> = _isRepoFilesLoading.asStateFlow()
 
+	private val _isCheckingBlocklistUpdates = MutableStateFlow(false)
+	val isCheckingBlocklistUpdates: StateFlow<Boolean> = _isCheckingBlocklistUpdates.asStateFlow()
+	private var _lastBlocklistCheckMs = 0L
+
 	private val _stagedImport = MutableStateFlow<Pair<String, BackupInspection>?>(null)
 	val stagedImport: StateFlow<Pair<String, BackupInspection>?> = _stagedImport.asStateFlow()
 
@@ -800,8 +804,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		}
 	}
 
+	fun checkBlocklistUpdatesIfNeeded(isForce: Boolean = false) {
+		val now = System.currentTimeMillis()
+		if (!isForce && now - _lastBlocklistCheckMs < 5 * 60_000L)
+			return
+		if (_isCheckingBlocklistUpdates.value || engineStats.value.isSyncing)
+			return
+		_isCheckingBlocklistUpdates.value = true
+		viewModelScope.launch(Dispatchers.IO) {
+			try {
+				val updates = engine.checkBlocklistUpdates()
+				_lastBlocklistCheckMs = System.currentTimeMillis()
+				if (isForce && updates == 0)
+					postMessage(currentStrings().sys.msgLatestVersion)
+			} finally {
+				_isCheckingBlocklistUpdates.value = false
+			}
+		}
+	}
+
 	fun refreshAllBlocklists() {
 		enqueueSyncTask {
+			val updates = engine.checkBlocklistUpdates()
+			_lastBlocklistCheckMs = System.currentTimeMillis()
+			if (updates == 0 && engine.areAllEnabledCached()) {
+				postMessage(currentStrings().sys.msgLatestVersion)
+				return@enqueueSyncTask
+			}
 			val isCompleted = engine.syncAllEnabled(isForce = true)
 			if (isCompleted) {
 				prefs.update { it.copy(lastAutoSyncMs = System.currentTimeMillis()) }

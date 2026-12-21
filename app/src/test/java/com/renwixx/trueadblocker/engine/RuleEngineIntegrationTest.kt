@@ -210,4 +210,73 @@ class RuleEngineIntegrationTest {
 
 		srvThread.join(1500)
 	}
+
+	@Test
+	fun blocklistRemoteEtagTracksUpdatesAndClearsFlagAfterSync() = runBlocking {
+		val srv = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+		val srvThread = Thread {
+			srv.use { s ->
+				s.soTimeout = 4000
+				// 1. Initial GET -> 200 OK with ETag "rev-1"
+				s.accept().use { c ->
+					c.getInputStream().read(ByteArray(1024))
+					val body = "||v1-ad.test^\n"
+					val resp = "HTTP/1.1 200 OK\r\nETag: \"rev-1\"\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+					c.getOutputStream().write(resp.toByteArray(Charsets.UTF_8))
+					c.getOutputStream().flush()
+				}
+				// 2. HEAD check -> 304 Not Modified
+				s.accept().use { c ->
+					val reqText = String(c.getInputStream().readNBytes(128).takeWhile { it != 0.toByte() }.toByteArray(), Charsets.ISO_8859_1)
+					val resp = "HTTP/1.1 304 Not Modified\r\nETag: \"rev-1\"\r\nConnection: close\r\n\r\n"
+					c.getOutputStream().write(resp.toByteArray(Charsets.UTF_8))
+					c.getOutputStream().flush()
+					reqText.length
+				}
+				// 3. HEAD check -> 200 OK with new ETag "rev-2"
+				s.accept().use { c ->
+					c.getInputStream().read(ByteArray(1024))
+					val resp = "HTTP/1.1 200 OK\r\nETag: \"rev-2\"\r\nContent-Length: 28\r\nConnection: close\r\n\r\n"
+					c.getOutputStream().write(resp.toByteArray(Charsets.UTF_8))
+					c.getOutputStream().flush()
+				}
+				// 4. Sync GET -> 200 OK with ETag "rev-2" and new rule
+				s.accept().use { c ->
+					c.getInputStream().read(ByteArray(1024))
+					val body = "||v1-ad.test^\n||v2-ad.test^\n"
+					val resp = "HTTP/1.1 200 OK\r\nETag: \"rev-2\"\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+					c.getOutputStream().write(resp.toByteArray(Charsets.UTF_8))
+					c.getOutputStream().flush()
+				}
+			}
+		}.apply { isDaemon = true; start() }
+
+		val engine = RuleEngine(ctx, db)
+		val src = BlocklistSource("etag_list", "ETag List", "http://127.0.0.1:${srv.localPort}/list.txt", "Test", "", false, true)
+		db.blocklistDao().upsert(src)
+
+		// 1. Initial download saves ETag and clears hasUpdateAvailable
+		assertTrue(engine.syncBlocklist(src, isReloadAfter = true).isSuccess)
+		val afterInitial = db.blocklistDao().getAll().first { it.id == "etag_list" }
+		assertEquals("\"rev-1\"", afterInitial.remoteEtag)
+		assertFalse(afterInitial.hasUpdateAvailable)
+
+		// 2. Check when server says 304 -> 0 updates, button stays hidden
+		assertEquals(0, engine.checkBlocklistUpdates())
+		assertFalse(db.blocklistDao().getAll().first { it.id == "etag_list" }.hasUpdateAvailable)
+
+		// 3. Check when server has new ETag "rev-2" -> 1 update, button appears
+		assertEquals(1, engine.checkBlocklistUpdates())
+		assertTrue(db.blocklistDao().getAll().first { it.id == "etag_list" }.hasUpdateAvailable)
+
+		// 4. Re-sync downloads rev-2, saves new ETag, clears hasUpdateAvailable -> button hides again
+		val latestBeforeSync = db.blocklistDao().getAll().first { it.id == "etag_list" }
+		assertTrue(engine.syncBlocklist(latestBeforeSync, isReloadAfter = true).isSuccess)
+		val afterUpdate = db.blocklistDao().getAll().first { it.id == "etag_list" }
+		assertEquals("\"rev-2\"", afterUpdate.remoteEtag)
+		assertFalse(afterUpdate.hasUpdateAvailable)
+		assertTrue(engine.matchDns("v2-ad.test").isBlocked)
+
+		srvThread.join(2000)
+	}
 }

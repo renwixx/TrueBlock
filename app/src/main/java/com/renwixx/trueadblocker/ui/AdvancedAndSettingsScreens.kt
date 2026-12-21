@@ -365,6 +365,7 @@ private fun BlocklistsSubView(
 	val m = s.main
 	val allLists by vm.blocklists.collectAsState()
 	val stats by vm.engineStats.collectAsState()
+	val isCheckingUpdates by vm.isCheckingBlocklistUpdates.collectAsState()
 	val cfg by vm.config.collectAsState()
 	val ghRepos by vm.githubRepos.collectAsState()
 	val isGhLoading by vm.isGithubLoading.collectAsState()
@@ -381,9 +382,17 @@ private fun BlocklistsSubView(
 		mutableStateOf(cfg.autoUpdateIntervalHours.toString())
 	}
 
+	LaunchedEffect(Unit) {
+		vm.checkBlocklistUpdatesIfNeeded(isForce = false)
+	}
+
 	LaunchedEffect(tabIdx) {
 		if (tabIdx == 2 && ghRepos.isEmpty())
 			vm.searchGitHubLists("")
+	}
+
+	val hasAnyUpdateAvailable = remember(allLists) {
+		allLists.any { it.isEnabled && (it.hasUpdateAvailable || it.lastUpdated == 0L || it.lastError.isNotEmpty()) }
 	}
 
 	val shownCatalog = remember(allLists, tabIdx, catalogSearch) {
@@ -410,18 +419,17 @@ private fun BlocklistsSubView(
 			IconButton(onClick = onImportLocalTxt) {
 				Icon(Icons.Default.FileUpload, contentDescription = s.sys.importBackup)
 			}
-			IconButton(
-				onClick = {
-					if (stats.isSyncing)
-						vm.cancelSync()
-					else
-						vm.refreshAllBlocklists()
-				},
-			) {
-				if (stats.isSyncing) {
+			if (stats.isSyncing) {
+				IconButton(onClick = { vm.cancelSync() }) {
 					Icon(Icons.Default.Stop, contentDescription = m.btnStop, tint = ShieldRed)
-				} else {
-					Icon(Icons.Default.Refresh, contentDescription = t.blSyncNow)
+				}
+			} else if (isCheckingUpdates) {
+				Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
+					CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+				}
+			} else if (hasAnyUpdateAvailable) {
+				IconButton(onClick = { vm.refreshAllBlocklists() }) {
+					Icon(Icons.Default.Refresh, contentDescription = t.blSyncNow, tint = accent)
 				}
 			}
 		}
@@ -777,9 +785,10 @@ private fun BlocklistRow(
 				color = if (item.lastError.isNotEmpty()) ShieldRed else MaterialTheme.colorScheme.onSurfaceVariant,
 			)
 		}
-		if (item.isEnabled && !isSyncingThis && item.url.startsWith("https://", ignoreCase = true)) {
+		val needsUpdate = item.hasUpdateAvailable || item.lastUpdated == 0L || item.lastError.isNotEmpty()
+		if (item.isEnabled && !isSyncingThis && needsUpdate && item.url.startsWith("https://", ignoreCase = true)) {
 			IconButton(onClick = onRefresh) {
-				Icon(Icons.Default.Refresh, contentDescription = t.blSyncNow, tint = accent)
+				Icon(Icons.Default.Refresh, contentDescription = t.blSyncNow, tint = accent, modifier = Modifier.size(20.dp))
 			}
 		}
 		if (onDelete != null) {

@@ -710,10 +710,14 @@ class RuleEngine(
 
 		val tmpFile = safeCacheFile(src.id, "tmp") ?: return@withContext Result.failure(IllegalArgumentException("Invalid blocklist ID"))
 		val dstFile = safeCacheFile(src.id, "txt") ?: return@withContext Result.failure(IllegalArgumentException("Invalid blocklist ID"))
+		val hasLocalCache = dstFile.exists() && dstFile.length() > 0L
 
 		_stats.value = _stats.value.copy(isSyncing = true, syncingListId = src.id)
 
 		try {
+			var nextEtag = src.remoteEtag
+			var nextLastMod = src.remoteLastModified
+
 			if (src.url.startsWith("file://")) {
 				val local = File(src.url.removePrefix("file://"))
 				val isInsideCache = runCatching {
@@ -726,37 +730,63 @@ class RuleEngine(
 				else
 					dstFile.copyTo(tmpFile, overwrite = true)
 			} else {
-				val req = Request.Builder()
+				val reqBuilder = Request.Builder()
 					.url(src.url)
 					.header("User-Agent", "TrueBlock/${BuildConfig.VERSION_NAME}")
-					.build()
-				val call = _http.newCall(req)
+				if (hasLocalCache && src.remoteEtag.isNotBlank())
+					reqBuilder.header("If-None-Match", src.remoteEtag)
+				if (hasLocalCache && src.remoteLastModified.isNotBlank())
+					reqBuilder.header("If-Modified-Since", src.remoteLastModified)
+				val call = _http.newCall(reqBuilder.build())
 				_activeCall = call
+				var isNotModified = false
 				call.execute().use { resp ->
-					if (!resp.isSuccessful)
-						throw IllegalStateException("HTTP ${resp.code}")
-					val body = resp.body ?: throw IllegalStateException("Empty body")
-					val declaredLen = body.contentLength()
-					if (declaredLen > MAX_BLOCKLIST_BYTES)
-						throw IllegalStateException("List exceeds 150 MB limit")
+					if (resp.code == 304 && hasLocalCache) {
+						isNotModified = true
+						resp.header("ETag")?.trim()?.takeIf { it.isNotEmpty() }?.let { nextEtag = it }
+						resp.header("Last-Modified")?.trim()?.takeIf { it.isNotEmpty() }?.let { nextLastMod = it }
+					} else {
+						if (!resp.isSuccessful)
+							throw IllegalStateException("HTTP ${resp.code}")
+						nextEtag = resp.header("ETag")?.trim().orEmpty()
+						nextLastMod = resp.header("Last-Modified")?.trim().orEmpty()
+						val body = resp.body ?: throw IllegalStateException("Empty body")
+						val declaredLen = body.contentLength()
+						if (declaredLen > MAX_BLOCKLIST_BYTES)
+							throw IllegalStateException("List exceeds 150 MB limit")
 
-					body.byteStream().use { input ->
-						tmpFile.outputStream().buffered(32 * 1024).use { output ->
-							val buf = ByteArray(32 * 1024)
-							var written = 0L
-							while (true) {
-								if (_isCancelRequested || call.isCanceled())
-									throw CancellationException("Sync stopped")
-								val n = input.read(buf)
-								if (n < 0)
-									break
-								written += n
-								if (written > MAX_BLOCKLIST_BYTES)
-									throw IllegalStateException("List exceeds 150 MB limit")
-								output.write(buf, 0, n)
+						body.byteStream().use { input ->
+							tmpFile.outputStream().buffered(32 * 1024).use { output ->
+								val buf = ByteArray(32 * 1024)
+								var written = 0L
+								while (true) {
+									if (_isCancelRequested || call.isCanceled())
+										throw CancellationException("Sync stopped")
+									val n = input.read(buf)
+									if (n < 0)
+										break
+									written += n
+									if (written > MAX_BLOCKLIST_BYTES)
+										throw IllegalStateException("List exceeds 150 MB limit")
+									output.write(buf, 0, n)
+								}
 							}
 						}
 					}
+				}
+				if (isNotModified) {
+					val now = System.currentTimeMillis()
+					_db.blocklistDao().updateSyncResult(
+						id = src.id,
+						ruleCount = src.ruleCount,
+						routeCount = src.routeRuleCount,
+						ts = now,
+						err = "",
+						remoteEtag = nextEtag,
+						remoteLastModified = nextLastMod,
+						hasUpdateAvailable = false,
+					)
+					return@withContext Result.success(src.ruleCount to src.routeRuleCount)
 				}
 			}
 
@@ -770,7 +800,16 @@ class RuleEngine(
 			replaceFileAtomically(tmpFile, dstFile)
 
 			val now = System.currentTimeMillis()
-			_db.blocklistDao().updateStats(src.id, counts.first, counts.second, now, "")
+			_db.blocklistDao().updateSyncResult(
+				id = src.id,
+				ruleCount = counts.first,
+				routeCount = counts.second,
+				ts = now,
+				err = "",
+				remoteEtag = nextEtag,
+				remoteLastModified = nextLastMod,
+				hasUpdateAvailable = false,
+			)
 			if (isReloadAfter && !_isCancelRequested)
 				reloadBlocklists()
 
@@ -792,6 +831,136 @@ class RuleEngine(
 			if (!_isCancelRequested)
 				_stats.value = _stats.value.copy(isSyncing = false, syncingListId = "")
 		}
+	}
+
+	private fun normalizeHttpEtag(raw: String): String {
+		return raw.trim().removePrefix("W/").removePrefix("w/").trim('"').trim()
+	}
+
+	private fun parseHttpDateMs(raw: String): Long? {
+		val clean = raw.trim()
+		if (clean.isEmpty())
+			return null
+		val patterns = arrayOf(
+			"EEE, dd MMM yyyy HH:mm:ss zzz",
+			"EEEE, dd-MMM-yy HH:mm:ss zzz",
+			"EEE MMM d HH:mm:ss yyyy",
+		)
+		for (p in patterns) {
+			val parsed = runCatching {
+				java.text.SimpleDateFormat(p, java.util.Locale.US).apply {
+					timeZone = java.util.TimeZone.getTimeZone("GMT")
+				}.parse(clean)?.time
+			}.getOrNull()
+			if (parsed != null)
+				return parsed
+		}
+		return null
+	}
+
+	suspend fun checkBlocklistUpdates(): Int = withContext(Dispatchers.IO) {
+		val enabled = _db.blocklistDao().getEnabled()
+		var updatesFound = 0
+		for (src in enabled) {
+			if (!src.url.startsWith("https://", ignoreCase = true) && !src.url.startsWith("http://", ignoreCase = true)) {
+				if (src.hasUpdateAvailable)
+					_db.blocklistDao().setUpdateAvailable(src.id, false)
+				continue
+			}
+			val dstFile = safeCacheFile(src.id, "txt")
+			val hasLocalCache = dstFile != null && dstFile.exists() && dstFile.length() > 0L
+			if (!hasLocalCache || src.lastUpdated <= 0L || src.lastError.isNotEmpty()) {
+				if (!src.hasUpdateAvailable)
+					_db.blocklistDao().setUpdateAvailable(src.id, true)
+				updatesFound++
+				continue
+			}
+
+			val probeResult = runCatching {
+				fun buildReq(method: String): Request {
+					val b = Request.Builder()
+						.url(src.url)
+						.header("User-Agent", "TrueBlock/${BuildConfig.VERSION_NAME}")
+					if (src.remoteEtag.isNotBlank())
+						b.header("If-None-Match", src.remoteEtag)
+					if (src.remoteLastModified.isNotBlank())
+						b.header("If-Modified-Since", src.remoteLastModified)
+					if (method == "HEAD") b.head() else b.get()
+					return b.build()
+				}
+
+				var code = 0
+				var respEtag = ""
+				var respLastMod = ""
+				var respContentLen = -1L
+				var respEncoding = ""
+
+				_http.newCall(buildReq("HEAD")).execute().use { resp ->
+					code = resp.code
+					respEtag = resp.header("ETag")?.trim().orEmpty()
+					respLastMod = resp.header("Last-Modified")?.trim().orEmpty()
+					respContentLen = resp.header("Content-Length")?.trim()?.toLongOrNull() ?: -1L
+					respEncoding = resp.header("Content-Encoding")?.trim().orEmpty()
+				}
+				if (code == 405 || code == 501) {
+					_http.newCall(buildReq("GET")).execute().use { resp ->
+						code = resp.code
+						respEtag = resp.header("ETag")?.trim().orEmpty()
+						respLastMod = resp.header("Last-Modified")?.trim().orEmpty()
+						respContentLen = resp.header("Content-Length")?.trim()?.toLongOrNull() ?: -1L
+						respEncoding = resp.header("Content-Encoding")?.trim().orEmpty()
+					}
+				}
+
+				when {
+					code == 304 -> {
+						if (src.hasUpdateAvailable)
+							_db.blocklistDao().setUpdateAvailable(src.id, false)
+						false
+					}
+					code in 200..299 -> {
+						val hasSavedEtag = src.remoteEtag.isNotBlank()
+						val hasSavedMod = src.remoteLastModified.isNotBlank()
+						when {
+							hasSavedEtag && respEtag.isNotEmpty() -> {
+								val changed = normalizeHttpEtag(respEtag) != normalizeHttpEtag(src.remoteEtag)
+								_db.blocklistDao().setUpdateAvailable(src.id, changed)
+								changed
+							}
+							hasSavedMod && respLastMod.isNotEmpty() -> {
+								val changed = respLastMod != src.remoteLastModified
+								_db.blocklistDao().setUpdateAvailable(src.id, changed)
+								changed
+							}
+							!hasSavedEtag && !hasSavedMod -> {
+								// First check after upgrading DB: compare server Last-Modified vs local lastUpdated
+								val remoteModMs = parseHttpDateMs(respLastMod)
+								val isUpToDate = remoteModMs != null && remoteModMs <= src.lastUpdated
+								val isLenSame = remoteModMs == null && respEtag.isEmpty() &&
+									respEncoding.isEmpty() && respContentLen > 0L && respContentLen == dstFile!!.length()
+								if (isUpToDate || isLenSame) {
+									_db.blocklistDao().updateRemoteVersion(src.id, respEtag, respLastMod, false)
+									false
+								} else {
+									_db.blocklistDao().setUpdateAvailable(src.id, true)
+									true
+								}
+							}
+							else -> {
+								val changed = respEncoding.isEmpty() && respContentLen > 0L && respContentLen != dstFile!!.length()
+								_db.blocklistDao().setUpdateAvailable(src.id, changed)
+								changed
+							}
+						}
+					}
+					else -> src.hasUpdateAvailable
+				}
+			}.getOrDefault(src.hasUpdateAvailable)
+
+			if (probeResult)
+				updatesFound++
+		}
+		updatesFound
 	}
 
 	suspend fun syncAllEnabled(isForce: Boolean = false): Boolean {
