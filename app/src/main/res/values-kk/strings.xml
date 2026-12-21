@@ -48,7 +48,6 @@
     <string name="snooze">Кідірту</string>
     <string name="resume">Жалғастыру</string>
     <string name="home_blocked_prefix">Бұғатталды</string>
-    <string name="home_out_of">/</string>
     <string name="home_requests_suffix">сұрау</string>
     <string name="home_params_removed">трекер жойылды</string>
     <string name="home_domains">домен</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Әрекеттер</string>
     <string name="detail_add_blocked">Бұғаттау (дәл)</string>
-    <string name="detail_added_blocked">✓ Бұғатталды</string>
     <string name="detail_block_for_apps">Қолданба(лар) үшін бұғаттау...</string>
     <string name="detail_add_allowed">Рұқсат (ерекшелік)</string>
-    <string name="detail_added_allowed">✓ Рұқсат етілді</string>
     <string name="detail_edit_custom_rule">Жеке ереже құру...</string>
     <string name="detail_copy_clipboard">Көшіру</string>
     <string name="detail_info">Мәлімет</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Сұраулар</string>
     <string name="kpi_allowed">рұқсат</string>
     <string name="kpi_tracker_params">Жойылған трекер</string>
-    <string name="kpi_tap_to_edit_rules">Ережелерді өңдеу</string>
-    <string name="kpi_cleaner_disabled">Өшірулі</string>
     <string name="kpi_cname_uncloaked">CNAME ашылды</string>
-    <string name="kpi_cname_depth">Тереңдік</string>
-    <string name="kpi_uncloaking_off">Өшірулі</string>
     <string name="chart_title24h">24 сағат белсенділігі</string>
     <string name="chart_total_line">Барлығы</string>
     <string name="chart_filtered_line">Бұғат</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Алынып тасталды</string>
     <string name="excluded_tag">Жасырын</string>
     <string name="targets_label">нысан</string>
-    <string name="total_label">барлығы</string>
     <string name="blocked_label">бұғат</string>
     <string name="firewall_on">Бұғатталды</string>
     <string name="firewall_off">Файрвол</string>

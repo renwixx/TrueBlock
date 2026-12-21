@@ -48,7 +48,6 @@
     <string name="snooze">Пауза</string>
     <string name="resume">Возобновить</string>
     <string name="home_blocked_prefix">Заблокировано</string>
-    <string name="home_out_of">из</string>
     <string name="home_requests_suffix">запросов</string>
     <string name="home_params_removed">трекеров удалено</string>
     <string name="home_domains">доменов</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Действия</string>
     <string name="detail_add_blocked">Заблокировать (точно)</string>
-    <string name="detail_added_blocked">✓ В чёрном списке</string>
     <string name="detail_block_for_apps">Заблокировать для приложения...</string>
     <string name="detail_add_allowed">Разрешить (исключение)</string>
-    <string name="detail_added_allowed">✓ В белом списке</string>
     <string name="detail_edit_custom_rule">Создать своё правило...</string>
     <string name="detail_copy_clipboard">Копировать</string>
     <string name="detail_info">Подробности</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Запросы</string>
     <string name="kpi_allowed">разреш.</string>
     <string name="kpi_tracker_params">Удалено трекеров</string>
-    <string name="kpi_tap_to_edit_rules">Настроить правила</string>
-    <string name="kpi_cleaner_disabled">Выключено</string>
     <string name="kpi_cname_uncloaked">CNAME раскрыто</string>
-    <string name="kpi_cname_depth">Глубина</string>
-    <string name="kpi_uncloaking_off">Выключено</string>
     <string name="chart_title24h">Запросы за 24 ч</string>
     <string name="chart_total_line">Всего</string>
     <string name="chart_filtered_line">Блок</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Исключено</string>
     <string name="excluded_tag">Скрыто</string>
     <string name="targets_label">целей</string>
-    <string name="total_label">всего</string>
     <string name="blocked_label">блок</string>
     <string name="firewall_on">Блок сети</string>
     <string name="firewall_off">Файрвол</string>

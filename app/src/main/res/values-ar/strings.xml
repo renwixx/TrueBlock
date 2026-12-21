@@ -48,7 +48,6 @@
     <string name="snooze">تأجيل</string>
     <string name="resume">استئناف</string>
     <string name="home_blocked_prefix">محظور</string>
-    <string name="home_out_of">من</string>
     <string name="home_requests_suffix">طلب</string>
     <string name="home_params_removed">معقّبات مُزالة</string>
     <string name="home_domains">نطاق</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">إجراءات</string>
     <string name="detail_add_blocked">حظر (مطابق)</string>
-    <string name="detail_added_blocked">✓ محظور (مخصص)</string>
     <string name="detail_block_for_apps">حظر لتطبيق(ات)...</string>
     <string name="detail_add_allowed">سماح (استثناء)</string>
-    <string name="detail_added_allowed">✓ مسموح (مخصص)</string>
     <string name="detail_edit_custom_rule">قاعدة مخصصة...</string>
     <string name="detail_copy_clipboard">نسخ</string>
     <string name="detail_info">التفاصيل</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">الطلبات</string>
     <string name="kpi_allowed">مسموح</string>
     <string name="kpi_tracker_params">معقّبات مُزالة</string>
-    <string name="kpi_tap_to_edit_rules">تعديل القواعد</string>
-    <string name="kpi_cleaner_disabled">معطّل</string>
     <string name="kpi_cname_uncloaked">كشف CNAME</string>
-    <string name="kpi_cname_depth">العمق</string>
-    <string name="kpi_uncloaking_off">معطّل</string>
     <string name="chart_title24h">نشاط 24 ساعة</string>
     <string name="chart_total_line">الإجمالي</string>
     <string name="chart_filtered_line">محظور</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">مستبعد</string>
     <string name="excluded_tag">مخفي</string>
     <string name="targets_label">أهداف</string>
-    <string name="total_label">الإجمالي</string>
     <string name="blocked_label">محظور</string>
     <string name="firewall_on">محجوب</string>
     <string name="firewall_off">الجدار</string>

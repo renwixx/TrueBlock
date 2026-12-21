@@ -48,7 +48,6 @@
     <string name="snooze">स्नूज़</string>
     <string name="resume">जारी रखें</string>
     <string name="home_blocked_prefix">ब्लॉक</string>
-    <string name="home_out_of">/</string>
     <string name="home_requests_suffix">अनुरोध</string>
     <string name="home_params_removed">ट्रैकर साफ़</string>
     <string name="home_domains">डोमेन</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">क्रियाएँ</string>
     <string name="detail_add_blocked">ब्लॉक (सटीक)</string>
-    <string name="detail_added_blocked">✓ ब्लॉक (कस्टम)</string>
     <string name="detail_block_for_apps">ऐप के लिए ब्लॉक करें...</string>
     <string name="detail_add_allowed">अनुमति दें (अपवाद)</string>
-    <string name="detail_added_allowed">✓ अनुमत (कस्टम)</string>
     <string name="detail_edit_custom_rule">कस्टम नियम...</string>
     <string name="detail_copy_clipboard">कॉपी</string>
     <string name="detail_info">विवरण</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">अनुरोध</string>
     <string name="kpi_allowed">अनुमत</string>
     <string name="kpi_tracker_params">ट्रैकर साफ़</string>
-    <string name="kpi_tap_to_edit_rules">नियम बदलें</string>
-    <string name="kpi_cleaner_disabled">बंद</string>
     <string name="kpi_cname_uncloaked">CNAME उजागर</string>
-    <string name="kpi_cname_depth">गहराई</string>
-    <string name="kpi_uncloaking_off">बंद</string>
     <string name="chart_title24h">24 घंटे की गतिविधि</string>
     <string name="chart_total_line">कुल</string>
     <string name="chart_filtered_line">ब्लॉक</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">हटाया गया</string>
     <string name="excluded_tag">छिपा हुआ</string>
     <string name="targets_label">लक्ष्य</string>
-    <string name="total_label">कुल</string>
     <string name="blocked_label">ब्लॉक</string>
     <string name="firewall_on">फ़ायरवॉल चालू</string>
     <string name="firewall_off">फ़ायरवॉल</string>

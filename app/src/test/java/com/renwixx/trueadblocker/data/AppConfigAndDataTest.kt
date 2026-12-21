@@ -111,7 +111,7 @@ class AppConfigAndDataTest {
 	}
 
 	@Test
-	fun sanitizedClampsAllNumericBoundsAndSyncsPureOledFlag() {
+	fun sanitizedClampsAllNumericBoundsAndThemeMode() {
 		val low = AppConfig(
 			themeMode = -5,
 			maxCnameDepth = 0,
@@ -134,7 +134,6 @@ class AppConfigAndDataTest {
 		).sanitized()
 
 		assertEquals(THEME_OLED, low.themeMode)
-		assertTrue(low.isPureOled)
 		assertEquals(1, low.maxCnameDepth)
 		assertEquals(50, low.maxGenericCosmeticSelectors)
 		assertEquals(10_000, low.maxAggEntries)
@@ -175,7 +174,6 @@ class AppConfigAndDataTest {
 		).sanitized()
 
 		assertEquals(THEME_LIGHT, high.themeMode)
-		assertFalse(high.isPureOled)
 		assertEquals(16, high.maxCnameDepth)
 		assertEquals(5000, high.maxGenericCosmeticSelectors)
 		assertEquals(2_000_000, high.maxAggEntries)

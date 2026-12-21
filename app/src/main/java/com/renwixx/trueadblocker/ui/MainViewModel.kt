@@ -211,9 +211,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	private val _analyticsScopeSummary = MutableStateFlow(AnalyticsScopeSummary())
 	val analyticsScopeSummary: StateFlow<AnalyticsScopeSummary> = _analyticsScopeSummary.asStateFlow()
 
-	private val _analyticsAppFilter = MutableStateFlow("")
-	val analyticsAppFilter: StateFlow<String> = _analyticsAppFilter.asStateFlow()
-
 	private val _topAppsBreakdown = MutableStateFlow<List<AppTrafficRow>>(emptyList())
 	val topAppsBreakdown: StateFlow<List<AppTrafficRow>> = _topAppsBreakdown.asStateFlow()
 
@@ -492,7 +489,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 		if (next == _analyticsFilter.value)
 			return
 		_analyticsFilter.value = next
-		_analyticsAppFilter.value = next.appPkg
 		refreshAnalytics()
 	}
 

@@ -48,7 +48,6 @@
     <string name="snooze">Pausieren</string>
     <string name="resume">Fortsetzen</string>
     <string name="home_blocked_prefix">Blockiert</string>
-    <string name="home_out_of">von</string>
     <string name="home_requests_suffix">Anfragen</string>
     <string name="home_params_removed">Tracker bereinigt</string>
     <string name="home_domains">Domains</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Aktionen</string>
     <string name="detail_add_blocked">Blockieren (Exakt)</string>
-    <string name="detail_added_blocked">✓ Blockiert (Eigene)</string>
     <string name="detail_block_for_apps">Für App(s) blockieren...</string>
     <string name="detail_add_allowed">Erlauben (Ausnahme)</string>
-    <string name="detail_added_allowed">✓ Erlaubt (Eigene)</string>
     <string name="detail_edit_custom_rule">Eigene Regel...</string>
     <string name="detail_copy_clipboard">Kopieren</string>
     <string name="detail_info">Details</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Anfragen</string>
     <string name="kpi_allowed">erlaubt</string>
     <string name="kpi_tracker_params">Tracker entfernt</string>
-    <string name="kpi_tap_to_edit_rules">Regeln</string>
-    <string name="kpi_cleaner_disabled">Aus</string>
     <string name="kpi_cname_uncloaked">CNAME enttarnt</string>
-    <string name="kpi_cname_depth">Tiefe</string>
-    <string name="kpi_uncloaking_off">Aus</string>
     <string name="chart_title24h">24h-Aktivität</string>
     <string name="chart_total_line">Gesamt</string>
     <string name="chart_filtered_line">Blockiert</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Ausgeschlossen</string>
     <string name="excluded_tag">Ausgeblendet</string>
     <string name="targets_label">Ziele</string>
-    <string name="total_label">gesamt</string>
     <string name="blocked_label">block.</string>
     <string name="firewall_on">Blockiert</string>
     <string name="firewall_off">Firewall</string>

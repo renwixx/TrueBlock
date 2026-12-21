@@ -48,7 +48,6 @@
     <string name="snooze">Pauza</string>
     <string name="resume">Davam et</string>
     <string name="home_blocked_prefix">Bloklandı</string>
-    <string name="home_out_of">/</string>
     <string name="home_requests_suffix">sorğu</string>
     <string name="home_params_removed">treker silindi</string>
     <string name="home_domains">domen</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Əməliyyatlar</string>
     <string name="detail_add_blocked">Blokla (dəqiq)</string>
-    <string name="detail_added_blocked">✓ Bloklanıb</string>
     <string name="detail_block_for_apps">Tətbiq(lər) üçün blokla...</string>
     <string name="detail_add_allowed">İcazə ver (istisna)</string>
-    <string name="detail_added_allowed">✓ İcazəlidir</string>
     <string name="detail_edit_custom_rule">Fərdi qayda yarat...</string>
     <string name="detail_copy_clipboard">Kopyala</string>
     <string name="detail_info">Təfərrüatlar</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Sorğular</string>
     <string name="kpi_allowed">icazəli</string>
     <string name="kpi_tracker_params">Silinən treker</string>
-    <string name="kpi_tap_to_edit_rules">Qaydaları düzəlt</string>
-    <string name="kpi_cleaner_disabled">Bağlıdır</string>
     <string name="kpi_cname_uncloaked">CNAME açıldı</string>
-    <string name="kpi_cname_depth">Dərinlik</string>
-    <string name="kpi_uncloaking_off">Bağlıdır</string>
     <string name="chart_title24h">24 saatlıq fəaliyyət</string>
     <string name="chart_total_line">Ümumi</string>
     <string name="chart_filtered_line">Blok</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Çıxarıldı</string>
     <string name="excluded_tag">Gizli</string>
     <string name="targets_label">hədəf</string>
-    <string name="total_label">ümumi</string>
     <string name="blocked_label">blok</string>
     <string name="firewall_on">Bloklanıb</string>
     <string name="firewall_off">Fayrvol</string>

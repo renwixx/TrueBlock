@@ -1,7 +1,6 @@
 package com.renwixx.trueadblocker.engine
 
 import android.content.Context
-import androidx.paging.PagingSource
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.renwixx.trueadblocker.data.AppDatabase
@@ -217,9 +216,7 @@ class CosmeticInspectorAndModifiedTrafficTest {
 		}
 		assertNotNull(pipeline)
 
-		val modifiedPage = db.trafficDao().pageRecent(q = "", blockFilter = 2, routeMode = 1)
-			.load(PagingSource.LoadParams.Refresh(key = null, loadSize = 20, placeholdersEnabled = false))
-		val rows = (modifiedPage as PagingSource.LoadResult.Page).data
+		val rows = db.trafficDao().queryPageRecent(q = "", blockFilter = 2, routeMode = 1, limit = 20, offset = 0)
 		assertEquals(1, rows.size)
 		assertEquals("mod.example.com/page", rows[0].target)
 		assertTrue(rows[0].isModified)
@@ -301,7 +298,7 @@ class CosmeticInspectorAndModifiedTrafficTest {
 		assertFalse(engine.matchDns("ads.example.com").isBlocked)
 
 		// 3. Even newer exact block overrides the allow
-		db.ruleDao().deleteByPattern("ads.example.com", isAllow = true)
+		db.ruleDao().deleteByPatternAndApps("ads.example.com", isAllow = true)
 		db.ruleDao().upsert(
 			CustomRule(pattern = "ads.example.com", matchMode = MODE_EXACT, isAllow = false, isRoute = false, createdAt = baseTs + 3000L)
 		)

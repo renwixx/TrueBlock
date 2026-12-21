@@ -70,7 +70,6 @@ class AppPrefsAndBackupTest {
 
 		val prefs = AppPrefs(ctx)
 		assertEquals(THEME_DARK, prefs.state.value.themeMode)
-		assertFalse(prefs.state.value.isPureOled)
 		assertEquals(DEFAULT_BROWSER_PACKAGES, prefs.state.value.httpsInspectedApps)
 
 		prefs.update {

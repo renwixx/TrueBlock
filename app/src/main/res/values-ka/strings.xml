@@ -48,7 +48,6 @@
     <string name="snooze">პაუზა</string>
     <string name="resume">განახლება</string>
     <string name="home_blocked_prefix">დაბლოკილია</string>
-    <string name="home_out_of">/</string>
     <string name="home_requests_suffix">მოთხოვნა</string>
     <string name="home_params_removed">ტრეკერი წაიშალა</string>
     <string name="home_domains">დომენი</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">ქმედებები</string>
     <string name="detail_add_blocked">დაბლოკვა (ზუსტი)</string>
-    <string name="detail_added_blocked">✓ დაბლოკილია</string>
     <string name="detail_block_for_apps">დაბლოკვა აპ(ებ)ისთვის...</string>
     <string name="detail_add_allowed">დაშვება (გამონაკლისი)</string>
-    <string name="detail_added_allowed">✓ დაშვებულია</string>
     <string name="detail_edit_custom_rule">პირადი წესის შექმნა...</string>
     <string name="detail_copy_clipboard">კოპირება</string>
     <string name="detail_info">დეტალები</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">მოთხოვნები</string>
     <string name="kpi_allowed">დაშვებული</string>
     <string name="kpi_tracker_params">წაშლილი ტრეკერი</string>
-    <string name="kpi_tap_to_edit_rules">წესების შეცვლა</string>
-    <string name="kpi_cleaner_disabled">გამორთულია</string>
     <string name="kpi_cname_uncloaked">CNAME გახსნილი</string>
-    <string name="kpi_cname_depth">სიღრმე</string>
-    <string name="kpi_uncloaking_off">გამორთულია</string>
     <string name="chart_title24h">24-საათიანი აქტივობა</string>
     <string name="chart_total_line">სულ</string>
     <string name="chart_filtered_line">ბლოკი</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">გამორიცხულია</string>
     <string name="excluded_tag">დამალული</string>
     <string name="targets_label">მიზანი</string>
-    <string name="total_label">სულ</string>
     <string name="blocked_label">ბლოკი</string>
     <string name="firewall_on">დაბლოკილია</string>
     <string name="firewall_off">ფაირვოლი</string>

@@ -48,7 +48,6 @@
     <string name="snooze">暂停</string>
     <string name="resume">恢复</string>
     <string name="home_blocked_prefix">已拦截</string>
-    <string name="home_out_of">/</string>
     <string name="home_requests_suffix">次请求</string>
     <string name="home_params_removed">已清追踪参数</string>
     <string name="home_domains">个域名</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">操作</string>
     <string name="detail_add_blocked">拦截（精确）</string>
-    <string name="detail_added_blocked">✓ 已拦截（自定义）</string>
     <string name="detail_block_for_apps">仅对指定应用拦截...</string>
     <string name="detail_add_allowed">放行（例外）</string>
-    <string name="detail_added_allowed">✓ 已放行（自定义）</string>
     <string name="detail_edit_custom_rule">自定义规则...</string>
     <string name="detail_copy_clipboard">复制</string>
     <string name="detail_info">详情</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">请求数</string>
     <string name="kpi_allowed">已放行</string>
     <string name="kpi_tracker_params">追踪参数已清</string>
-    <string name="kpi_tap_to_edit_rules">编辑规则</string>
-    <string name="kpi_cleaner_disabled">已关闭</string>
     <string name="kpi_cname_uncloaked">CNAME 揭露</string>
-    <string name="kpi_cname_depth">深度</string>
-    <string name="kpi_uncloaking_off">已关闭</string>
     <string name="chart_title24h">24 小时活动</string>
     <string name="chart_total_line">总计</string>
     <string name="chart_filtered_line">拦截</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">已排除</string>
     <string name="excluded_tag">已隐藏</string>
     <string name="targets_label">个目标</string>
-    <string name="total_label">总计</string>
     <string name="blocked_label">拦截</string>
     <string name="firewall_on">已禁网</string>
     <string name="firewall_off">防火墙</string>

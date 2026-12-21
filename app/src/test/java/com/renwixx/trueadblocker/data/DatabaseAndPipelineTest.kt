@@ -52,6 +52,7 @@ class DatabaseAndPipelineTest {
 		val dao = db.trafficDao()
 		val baseTs = 1_700_000_000_000L
 		val hour = baseTs / 3_600_000L
+		val day = baseTs / 86_400_000L
 
 		dao.flushSamples(
 			aggItems = listOf(
@@ -115,13 +116,18 @@ class DatabaseAndPipelineTest {
 			totalBlockedDelta = 5,
 			totalAllowedDelta = 4,
 			totalCnameDelta = 2,
+			dailyItems = listOf(
+				DailyBatchItem(day, "com.app.one", blockedDelta = 5, allowedDelta = 0),
+				DailyBatchItem(day, "com.app.two", blockedDelta = 0, allowedDelta = 4),
+			),
 		)
 
 		// Totals
-		assertEquals(9L, dao.observeTotalRequests().first())
-		assertEquals(5L, dao.observeTotalBlocked().first())
-		assertEquals(4L, dao.observeTotalAllowed().first())
-		assertEquals(2L, dao.observeTotalCnameUncloaked().first())
+		val totals = dao.observeTotalsEntity().first()!!
+		assertEquals(9L, totals.totalRequests)
+		assertEquals(5L, totals.totalBlocked)
+		assertEquals(4L, totals.totalAllowed)
+		assertEquals(2L, totals.totalCname)
 
 		// System DNS must NOT overwrite a real app package on conflict
 		dao.upsertAgg(
@@ -140,27 +146,29 @@ class DatabaseAndPipelineTest {
 			contentType = "",
 			fileExt = "",
 		)
-		val agg = dao.getAggByTarget("ads.example.com")!!
+		val agg = dao.queryPageRecent(q = "ads.example.com", blockFilter = -1, routeMode = -1, limit = 10, offset = 0)
+			.first { it.target == "ads.example.com" }
 		assertEquals(6L, agg.hitCount)
 		assertEquals("com.app.one", agg.lastApp)
 
 		// Paging filters: recent, top, image, file+customExt, escaped LIKE search, HTTPS domain groups, raw
-		val topAll = loadPage(dao.pageTop(q = "", blockFilter = -1, routeMode = -1))
+		val topAll = dao.queryPageTop(q = "", blockFilter = -1, routeMode = -1, limit = 100, offset = 0)
 		assertEquals(listOf("ads.example.com", "cdn.site.com/pic/hero.webp", "dl.site.com/app_v1.apk"), topAll.map { it.target })
 
-		val onlyImages = loadPage(dao.pageRecent(q = "", blockFilter = -1, routeMode = 1, typeFilter = "image"))
+		val onlyImages = dao.queryPageRecent(q = "", blockFilter = -1, routeMode = 1, typeFilter = "image", limit = 100, offset = 0)
 		assertEquals(listOf("cdn.site.com/pic/hero.webp"), onlyImages.map { it.target })
 
-		val onlyApk = loadPage(dao.pageRecent(q = "", blockFilter = -1, routeMode = 1, typeFilter = "file", customExt = "apk"))
+		val onlyApk = dao.queryPageRecent(q = "", blockFilter = -1, routeMode = 1, typeFilter = "file", customExt = "apk", limit = 100, offset = 0)
 		assertEquals(listOf("dl.site.com/app_v1.apk"), onlyApk.map { it.target })
 
-		val escapedSearch = loadPage(dao.pageRecent(q = escapeSqlLike("app_v1"), blockFilter = -1, routeMode = -1))
+		val escapedSearch = dao.queryPageRecent(q = escapeSqlLike("app_v1"), blockFilter = -1, routeMode = -1, limit = 100, offset = 0)
 		assertEquals(listOf("dl.site.com/app_v1.apk"), escapedSearch.map { it.target })
 
-		val httpsDomains = loadPage(dao.pageHttpsDomains(q = "", blockFilter = -1, appPkg = "com.app.two", typeFilter = "", customExt = "", isTopSort = 1))
+		val httpsDomains = dao.queryPageHttpsDomains(q = "", blockFilter = -1, appPkg = "com.app.two", typeFilter = "", customExt = "", isTopSort = 1, limit = 100, offset = 0)
 		assertEquals(listOf("cdn.site.com", "dl.site.com"), httpsDomains.map { it.host })
 
-		val rawRoutes = loadPage(dao.pageRaw(q = "", blockFilter = -1, isRoutesOnly = 1))
+		val maxRawId = dao.getMaxRawId()
+		val rawRoutes = dao.queryPageRaw(q = "", blockFilter = -1, isRoutesOnly = 1, maxId = maxRawId, limit = 100, offset = 0)
 		assertEquals(1, rawRoutes.size)
 		assertEquals("cdn.site.com/pic/hero.webp", rawRoutes.first().target)
 
@@ -169,23 +177,28 @@ class DatabaseAndPipelineTest {
 		val topApps = dao.getTopAppsBreakdown(10)
 		assertEquals(listOf("com.app.one", "com.app.two"), topApps.map { it.appPkg })
 
-		// deleteAllByApp detaches shared agg (hitCount 6 > appTotalHits 5) and subtracts totals
+		// deleteAllByApp detaches shared agg (hitCount 6 > appTotalHits 5), deletes daily stats, and subtracts totals
+		assertEquals(1, dao.getDailyActivity(day, "com.app.one").size)
 		dao.deleteAllByApp("com.app.one")
 		assertNull(dao.getAppStat("com.app.one"))
-		val detached = dao.getAggByTarget("ads.example.com")
+		assertTrue(dao.getDailyActivity(day, "com.app.one").isEmpty())
+		assertEquals(1, dao.getDailyActivity(day, "com.app.two").size)
+		val detached = dao.queryPageRecent(q = "ads.example.com", blockFilter = -1, routeMode = -1, limit = 10, offset = 0)
+			.firstOrNull { it.target == "ads.example.com" }
 		assertNotNull(detached)
 		assertEquals("", detached!!.lastApp)
-		assertEquals(4L, dao.observeTotalRequests().first())
-		assertEquals(0L, dao.observeTotalBlocked().first())
+		val totalsAfterDelete = dao.observeTotalsEntity().first()!!
+		assertEquals(4L, totalsAfterDelete.totalRequests)
+		assertEquals(0L, totalsAfterDelete.totalBlocked)
 
 		// trimOldestAgg & trimRaw & clearAllTraffic
 		dao.trimOldestAgg(1)
 		assertEquals(2, dao.countAgg())
 		dao.trimRaw(0)
-		assertTrue(loadPage(dao.pageRaw(q = "", blockFilter = -1)).isEmpty())
+		assertTrue(dao.queryPageRaw(q = "", blockFilter = -1, maxId = Long.MAX_VALUE, limit = 100, offset = 0).isEmpty())
 		dao.clearAllTraffic()
 		assertEquals(0, dao.countAgg())
-		assertEquals(0L, dao.observeTotalRequests().first())
+		assertNull(dao.observeTotalsEntity().first())
 	}
 
 	@Test
@@ -204,7 +217,7 @@ class DatabaseAndPipelineTest {
 		assertEquals(1, loadPage(rDao.pageRules(isAllow = true, isRoutesOnly = 0, q = "")).size)
 		assertEquals(1, loadPage(rDao.pageAllRules("block\\_note")).size)
 
-		rDao.deleteByPattern("safe.test", isAllow = true)
+		rDao.deleteByPatternAndApps("safe.test", isAllow = true)
 		assertEquals(2, rDao.getAll().size)
 		rDao.deleteById(id1)
 		assertEquals(1, rDao.getAll().size)
@@ -260,13 +273,14 @@ class DatabaseAndPipelineTest {
 		// Wait for async batch flush (50ms traffic + 500ms params)
 		val deadline = System.currentTimeMillis() + 3000L
 		while (System.currentTimeMillis() < deadline) {
-			if (db.trafficDao().observeTotalRequests().first() >= 2L && db.trackerParamDao().observeTotalRemoved().first() >= 2L)
+			if ((db.trafficDao().observeTotalsEntity().first()?.totalRequests ?: 0L) >= 2L && db.trackerParamDao().observeTotalRemoved().first() >= 2L)
 				break
 			delay(40)
 		}
 
-		assertNull("Bypassed app traffic must not be persisted", db.trafficDao().getAggByTarget("bypass.com"))
-		val ads = db.trafficDao().getAggByTarget("ads.com")
+		val allAgg = db.trafficDao().queryPageRecent(q = "", blockFilter = -1, routeMode = -1, limit = 20, offset = 0)
+		assertNull("Bypassed app traffic must not be persisted", allAgg.firstOrNull { it.target == "bypass.com" })
+		val ads = allAgg.firstOrNull { it.target == "ads.com" }
 		assertNotNull(ads)
 		assertEquals(2L, ads!!.hitCount)
 		assertEquals(2L, ads.blockedHits)
@@ -278,7 +292,7 @@ class DatabaseAndPipelineTest {
 		assertEquals(2L, appHourly.first().blockedCount)
 
 		pipeline.clearAll()
-		assertEquals(0L, db.trafficDao().observeTotalRequests().first())
+		assertNull(db.trafficDao().observeTotalsEntity().first())
 		assertEquals(0, db.trafficDao().countAgg())
 		assertTrue(db.trafficDao().getHourlyActivityForApp("com.browser", 0L).isEmpty())
 	}

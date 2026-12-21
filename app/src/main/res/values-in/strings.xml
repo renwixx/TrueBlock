@@ -48,7 +48,6 @@
     <string name="snooze">Tunda</string>
     <string name="resume">Lanjutkan</string>
     <string name="home_blocked_prefix">Diblokir</string>
-    <string name="home_out_of">dari</string>
     <string name="home_requests_suffix">permintaan</string>
     <string name="home_params_removed">pelacak dihapus</string>
     <string name="home_domains">domain</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Tindakan</string>
     <string name="detail_add_blocked">Blokir (Persis)</string>
-    <string name="detail_added_blocked">✓ Diblokir (Kustom)</string>
     <string name="detail_block_for_apps">Blokir untuk aplikasi...</string>
     <string name="detail_add_allowed">Izinkan (Pengecualian)</string>
-    <string name="detail_added_allowed">✓ Diizinkan (Kustom)</string>
     <string name="detail_edit_custom_rule">Aturan kustom...</string>
     <string name="detail_copy_clipboard">Salin</string>
     <string name="detail_info">Detail</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Permintaan</string>
     <string name="kpi_allowed">diizinkan</string>
     <string name="kpi_tracker_params">Pelacak Dihapus</string>
-    <string name="kpi_tap_to_edit_rules">Edit aturan</string>
-    <string name="kpi_cleaner_disabled">Mati</string>
     <string name="kpi_cname_uncloaked">CNAME Terungkap</string>
-    <string name="kpi_cname_depth">Kedalaman</string>
-    <string name="kpi_uncloaking_off">Mati</string>
     <string name="chart_title24h">Aktivitas 24 Jam</string>
     <string name="chart_total_line">Total</string>
     <string name="chart_filtered_line">Diblokir</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Dikecualikan</string>
     <string name="excluded_tag">Disembunyikan</string>
     <string name="targets_label">target</string>
-    <string name="total_label">total</string>
     <string name="blocked_label">blokir</string>
     <string name="firewall_on">Diblokir</string>
     <string name="firewall_off">Firewall</string>

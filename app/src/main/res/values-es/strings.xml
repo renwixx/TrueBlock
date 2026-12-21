@@ -48,7 +48,6 @@
     <string name="snooze">Posponer</string>
     <string name="resume">Reanudar</string>
     <string name="home_blocked_prefix">Bloqueadas</string>
-    <string name="home_out_of">de</string>
     <string name="home_requests_suffix">solicitudes</string>
     <string name="home_params_removed">rastreadores limp.</string>
     <string name="home_domains">dominios</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Acciones</string>
     <string name="detail_add_blocked">Bloquear (Exacto)</string>
-    <string name="detail_added_blocked">✓ Bloqueado (Personal)</string>
     <string name="detail_block_for_apps">Bloquear para app(s)...</string>
     <string name="detail_add_allowed">Permitir (Excepción)</string>
-    <string name="detail_added_allowed">✓ Permitido (Personal)</string>
     <string name="detail_edit_custom_rule">Regla personal...</string>
     <string name="detail_copy_clipboard">Copiar</string>
     <string name="detail_info">Detalles</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Solicitudes</string>
     <string name="kpi_allowed">permitidas</string>
     <string name="kpi_tracker_params">Rastreadores limp.</string>
-    <string name="kpi_tap_to_edit_rules">Editar reglas</string>
-    <string name="kpi_cleaner_disabled">Desactivado</string>
     <string name="kpi_cname_uncloaked">CNAME revelados</string>
-    <string name="kpi_cname_depth">Profund.</string>
-    <string name="kpi_uncloaking_off">Desactivado</string>
     <string name="chart_title24h">Actividad 24h</string>
     <string name="chart_total_line">Total</string>
     <string name="chart_filtered_line">Bloqueadas</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Excluidas</string>
     <string name="excluded_tag">Oculto</string>
     <string name="targets_label">destinos</string>
-    <string name="total_label">total</string>
     <string name="blocked_label">bloq.</string>
     <string name="firewall_on">Bloqueada</string>
     <string name="firewall_off">Firewall</string>

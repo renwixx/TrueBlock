@@ -24,7 +24,6 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
@@ -303,123 +302,6 @@ data class TrackerParamSample(
 
 @Dao
 interface TrafficDao {
-	@Query(
-		"""
-		SELECT * FROM traffic_agg
-		WHERE (:blockFilter = -1 OR (:blockFilter = 2 AND isBlocked = 0 AND isModified = 1) OR (:blockFilter IN (0, 1) AND isBlocked = :blockFilter))
-		AND (:routeMode = -1 OR isRoute = :routeMode)
-		AND (:appPkg = '' OR lastApp = :appPkg)
-		AND (:hostFilter = '' OR host = :hostFilter)
-		AND (
-			:typeFilter = ''
-			OR (:typeFilter IN ('image', 'video', 'audio') AND contentType = :typeFilter)
-			OR (:typeFilter = 'default' AND (contentType = 'default' OR (contentType = '' AND fileExt = '')))
-			OR (:typeFilter = 'file' AND :customExt = '' AND contentType = 'file')
-			OR (:typeFilter = 'file' AND :customExt != '' AND (fileExt = :customExt OR lower(target) LIKE '%.' || :customExt || '%' ESCAPE '\'))
-		)
-		AND (:q = '' OR target LIKE '%' || :q || '%' ESCAPE '\')
-		ORDER BY lastSeen DESC
-		"""
-	)
-	fun pageRecent(
-		q: String,
-		blockFilter: Int,
-		routeMode: Int,
-		appPkg: String = "",
-		typeFilter: String = "",
-		customExt: String = "",
-		hostFilter: String = "",
-	): PagingSource<Int, AggregatedLog>
-
-	@Query(
-		"""
-		SELECT * FROM traffic_agg
-		WHERE (:blockFilter = -1 OR (:blockFilter = 2 AND isBlocked = 0 AND isModified = 1) OR (:blockFilter IN (0, 1) AND isBlocked = :blockFilter))
-		AND (:routeMode = -1 OR isRoute = :routeMode)
-		AND (:appPkg = '' OR lastApp = :appPkg)
-		AND (:hostFilter = '' OR host = :hostFilter)
-		AND (
-			:typeFilter = ''
-			OR (:typeFilter IN ('image', 'video', 'audio') AND contentType = :typeFilter)
-			OR (:typeFilter = 'default' AND (contentType = 'default' OR (contentType = '' AND fileExt = '')))
-			OR (:typeFilter = 'file' AND :customExt = '' AND contentType = 'file')
-			OR (:typeFilter = 'file' AND :customExt != '' AND (fileExt = :customExt OR lower(target) LIKE '%.' || :customExt || '%' ESCAPE '\'))
-		)
-		AND (:q = '' OR target LIKE '%' || :q || '%' ESCAPE '\')
-		ORDER BY hitCount DESC, lastSeen DESC
-		"""
-	)
-	fun pageTop(
-		q: String,
-		blockFilter: Int,
-		routeMode: Int,
-		appPkg: String = "",
-		typeFilter: String = "",
-		customExt: String = "",
-		hostFilter: String = "",
-	): PagingSource<Int, AggregatedLog>
-
-	@Query(
-		"""
-		SELECT
-			host AS host,
-			COUNT(*) AS routeCount,
-			SUM(hitCount) AS totalHits,
-			SUM(blockedHits) AS blockedHits,
-			MAX(lastSeen) AS lastSeen,
-			MAX(lastApp) AS lastApp
-		FROM traffic_agg
-		WHERE isRoute = 1
-		AND host != ''
-		AND (:blockFilter = -1 OR (:blockFilter = 2 AND isBlocked = 0 AND isModified = 1) OR (:blockFilter IN (0, 1) AND isBlocked = :blockFilter))
-		AND (:appPkg = '' OR lastApp = :appPkg)
-		AND (
-			:typeFilter = ''
-			OR (:typeFilter IN ('image', 'video', 'audio') AND contentType = :typeFilter)
-			OR (:typeFilter = 'default' AND (contentType = 'default' OR (contentType = '' AND fileExt = '')))
-			OR (:typeFilter = 'file' AND :customExt = '' AND contentType = 'file')
-			OR (:typeFilter = 'file' AND :customExt != '' AND (fileExt = :customExt OR lower(target) LIKE '%.' || :customExt || '%' ESCAPE '\'))
-		)
-		AND (:q = '' OR target LIKE '%' || :q || '%' ESCAPE '\')
-		GROUP BY host
-		ORDER BY CASE WHEN :isTopSort = 1 THEN SUM(hitCount) ELSE MAX(lastSeen) END DESC
-		"""
-	)
-	fun pageHttpsDomains(
-		q: String,
-		blockFilter: Int,
-		appPkg: String,
-		typeFilter: String,
-		customExt: String,
-		isTopSort: Int,
-	): PagingSource<Int, HttpsDomainGroup>
-
-	@Query(
-		"""
-		SELECT * FROM traffic_raw
-		WHERE (:blockFilter = -1 OR (:blockFilter = 2 AND isBlocked = 0 AND isModified = 1) OR (:blockFilter IN (0, 1) AND isBlocked = :blockFilter))
-		AND (:isRoutesOnly = 0 OR target LIKE '%/%')
-		AND (:appPkg = '' OR appPkg = :appPkg)
-		AND (
-			:typeFilter = ''
-			OR (:typeFilter IN ('image', 'video', 'audio') AND contentType = :typeFilter)
-			OR (:typeFilter = 'default' AND (contentType = 'default' OR (contentType = '' AND fileExt = '')))
-			OR (:typeFilter = 'file' AND :customExt = '' AND contentType = 'file')
-			OR (:typeFilter = 'file' AND :customExt != '' AND (fileExt = :customExt OR lower(target) LIKE '%.' || :customExt || '%' ESCAPE '\'))
-		)
-		AND (:q = '' OR target LIKE '%' || :q || '%' ESCAPE '\' OR appPkg LIKE '%' || :q || '%' ESCAPE '\')
-		ORDER BY id DESC
-		"""
-	)
-	fun pageRaw(
-		q: String,
-		blockFilter: Int,
-		isRoutesOnly: Int = 0,
-		appPkg: String = "",
-		typeFilter: String = "",
-		customExt: String = "",
-	): PagingSource<Int, RawLog>
-
 	@Query("SELECT appPkg FROM app_traffic_stats WHERE appPkg != '' ORDER BY totalHits DESC LIMIT 200")
 	fun observeLoggedAppPackages(): Flow<List<String>>
 
@@ -556,9 +438,6 @@ interface TrafficDao {
 		limit: Int,
 		offset: Int,
 	): List<RawLog>
-
-	@Query("SELECT * FROM traffic_agg WHERE target = :target LIMIT 1")
-	suspend fun getAggByTarget(target: String): AggregatedLog?
 
 	@Query(
 		"""
@@ -768,14 +647,6 @@ interface TrafficDao {
 
 	@Query("SELECT * FROM traffic_totals WHERE id = 1 LIMIT 1")
 	fun observeTotalsEntity(): Flow<TrafficTotalsEntity?>
-
-	fun observeTotalRequests(): Flow<Long> = observeTotalsEntity().map { it?.totalRequests ?: 0L }
-
-	fun observeTotalBlocked(): Flow<Long> = observeTotalsEntity().map { it?.totalBlocked ?: 0L }
-
-	fun observeTotalAllowed(): Flow<Long> = observeTotalsEntity().map { it?.totalAllowed ?: 0L }
-
-	fun observeTotalCnameUncloaked(): Flow<Long> = observeTotalsEntity().map { it?.totalCname ?: 0L }
 
 	@Query(
 		"""
@@ -1136,6 +1007,7 @@ interface TrafficDao {
 			deleteAppStat(pkg)
 		}
 		deleteAppHourlyByApp(pkg)
+		deleteDailyByApp(pkg)
 		deleteRawByApp(pkg)
 		deleteAggByApp(pkg)
 	}
@@ -1278,9 +1150,6 @@ interface RuleDao {
 
 	@Query("DELETE FROM custom_rules WHERE pattern = :pattern AND isAllow = :isAllow AND appPackages = :appPackages")
 	suspend fun deleteByPatternAndApps(pattern: String, isAllow: Boolean, appPackages: String = "")
-
-	@Query("DELETE FROM custom_rules WHERE pattern = :pattern AND isAllow = :isAllow")
-	suspend fun deleteByPattern(pattern: String, isAllow: Boolean)
 
 	@Query("DELETE FROM custom_rules")
 	suspend fun clearAll()

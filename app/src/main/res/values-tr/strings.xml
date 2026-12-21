@@ -48,7 +48,6 @@
     <string name="snooze">Ertele</string>
     <string name="resume">Sürdür</string>
     <string name="home_blocked_prefix">Engellendi</string>
-    <string name="home_out_of">/</string>
     <string name="home_requests_suffix">istek</string>
     <string name="home_params_removed">izleyici temizlendi</string>
     <string name="home_domains">alan adı</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">İşlemler</string>
     <string name="detail_add_blocked">Engelle (Tam)</string>
-    <string name="detail_added_blocked">✓ Engelli (Özel)</string>
     <string name="detail_block_for_apps">Uygulama(lar) için engelle...</string>
     <string name="detail_add_allowed">İzin Ver (İstisna)</string>
-    <string name="detail_added_allowed">✓ İzinli (Özel)</string>
     <string name="detail_edit_custom_rule">Özel kural...</string>
     <string name="detail_copy_clipboard">Kopyala</string>
     <string name="detail_info">Ayrıntılar</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">İstekler</string>
     <string name="kpi_allowed">izinli</string>
     <string name="kpi_tracker_params">Temizlenen izleyici</string>
-    <string name="kpi_tap_to_edit_rules">Kurallar</string>
-    <string name="kpi_cleaner_disabled">Kapalı</string>
     <string name="kpi_cname_uncloaked">CNAME çözüldü</string>
-    <string name="kpi_cname_depth">Derinlik</string>
-    <string name="kpi_uncloaking_off">Kapalı</string>
     <string name="chart_title24h">24 saat etkinlik</string>
     <string name="chart_total_line">Toplam</string>
     <string name="chart_filtered_line">Engelli</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Hariç tutuldu</string>
     <string name="excluded_tag">Gizli</string>
     <string name="targets_label">hedef</string>
-    <string name="total_label">toplam</string>
     <string name="blocked_label">eng.</string>
     <string name="firewall_on">Engelli</string>
     <string name="firewall_off">Duvar</string>

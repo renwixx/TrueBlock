@@ -48,7 +48,6 @@
     <string name="snooze">Таваққуф</string>
     <string name="resume">Идома</string>
     <string name="home_blocked_prefix">Баста шуд</string>
-    <string name="home_out_of">аз</string>
     <string name="home_requests_suffix">дархост</string>
     <string name="home_params_removed">трекер тоза шуд</string>
     <string name="home_domains">домен</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Амалҳо</string>
     <string name="detail_add_blocked">Бастан (дақиқ)</string>
-    <string name="detail_added_blocked">✓ Баста шуд</string>
     <string name="detail_block_for_apps">Бастани барнома(ҳо)...</string>
     <string name="detail_add_allowed">Иҷозат (истисно)</string>
-    <string name="detail_added_allowed">✓ Иҷозат дода шуд</string>
     <string name="detail_edit_custom_rule">Эҷоди қоидаи худ...</string>
     <string name="detail_copy_clipboard">Нусха</string>
     <string name="detail_info">Тафсилот</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Дархостҳо</string>
     <string name="kpi_allowed">иҷозат</string>
     <string name="kpi_tracker_params">Трекери тозашуда</string>
-    <string name="kpi_tap_to_edit_rules">Таҳрири қоидаҳо</string>
-    <string name="kpi_cleaner_disabled">Хомӯш</string>
     <string name="kpi_cname_uncloaked">CNAME кушода</string>
-    <string name="kpi_cname_depth">Умқ</string>
-    <string name="kpi_uncloaking_off">Хомӯш</string>
     <string name="chart_title24h">Фаъолияти 24 соат</string>
     <string name="chart_total_line">Ҳамагӣ</string>
     <string name="chart_filtered_line">Баста</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Хориҷ шуд</string>
     <string name="excluded_tag">Пинҳон</string>
     <string name="targets_label">ҳадаф</string>
-    <string name="total_label">ҳамагӣ</string>
     <string name="blocked_label">баста</string>
     <string name="firewall_on">Баста шуд</string>
     <string name="firewall_off">Файрвол</string>

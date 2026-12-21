@@ -48,7 +48,6 @@
     <string name="snooze">Դադար</string>
     <string name="resume">Շարունակել</string>
     <string name="home_blocked_prefix">Արգելափակված</string>
-    <string name="home_out_of">/</string>
     <string name="home_requests_suffix">հարցում</string>
     <string name="home_params_removed">թրեքեր հեռացված</string>
     <string name="home_domains">դոմեն</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Գործողություններ</string>
     <string name="detail_add_blocked">Արգելափակել (ճշգրիտ)</string>
-    <string name="detail_added_blocked">✓ Արգելափակված է</string>
     <string name="detail_block_for_apps">Արգելափակել հավելված(ներ)ի համար...</string>
     <string name="detail_add_allowed">Թույլատրել (բացառություն)</string>
-    <string name="detail_added_allowed">✓ Թույլատրված է</string>
     <string name="detail_edit_custom_rule">Ստեղծել անհատական կանոն...</string>
     <string name="detail_copy_clipboard">Պատճենել</string>
     <string name="detail_info">Մանրամասներ</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Հարցումներ</string>
     <string name="kpi_allowed">թույլատրված</string>
     <string name="kpi_tracker_params">Հեռացված թրեքեր</string>
-    <string name="kpi_tap_to_edit_rules">Խմբագրել կանոնները</string>
-    <string name="kpi_cleaner_disabled">Անջատված է</string>
     <string name="kpi_cname_uncloaked">CNAME բացահայտված</string>
-    <string name="kpi_cname_depth">Խորություն</string>
-    <string name="kpi_uncloaking_off">Անջատված է</string>
     <string name="chart_title24h">24-ժամյա ակտիվություն</string>
     <string name="chart_total_line">Ընդամենը</string>
     <string name="chart_filtered_line">Արգելված</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Բացառված</string>
     <string name="excluded_tag">Թաքնված</string>
     <string name="targets_label">թիրախ</string>
-    <string name="total_label">ընդամենը</string>
     <string name="blocked_label">արգելված</string>
     <string name="firewall_on">Արգելափակված</string>
     <string name="firewall_off">Ֆայրվոլ</string>

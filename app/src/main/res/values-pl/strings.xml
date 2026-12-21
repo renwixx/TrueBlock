@@ -48,7 +48,6 @@
     <string name="snooze">Drzemka</string>
     <string name="resume">Wznów</string>
     <string name="home_blocked_prefix">Zablok.</string>
-    <string name="home_out_of">z</string>
     <string name="home_requests_suffix">żądań</string>
     <string name="home_params_removed">oczyszcz. trackerów</string>
     <string name="home_domains">domen</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Akcje</string>
     <string name="detail_add_blocked">Blokuj (Dokładne)</string>
-    <string name="detail_added_blocked">✓ Zablok. (Własna)</string>
     <string name="detail_block_for_apps">Zablokuj dla aplikacji...</string>
     <string name="detail_add_allowed">Zezwól (Wyjątek)</string>
-    <string name="detail_added_allowed">✓ Dozwol. (Własna)</string>
     <string name="detail_edit_custom_rule">Własna reguła...</string>
     <string name="detail_copy_clipboard">Kopiuj</string>
     <string name="detail_info">Szczegóły</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Żądania</string>
     <string name="kpi_allowed">dozwol.</string>
     <string name="kpi_tracker_params">Usunięte trackery</string>
-    <string name="kpi_tap_to_edit_rules">Reguły</string>
-    <string name="kpi_cleaner_disabled">Wyłączony</string>
     <string name="kpi_cname_uncloaked">Odkryte CNAME</string>
-    <string name="kpi_cname_depth">Głębia</string>
-    <string name="kpi_uncloaking_off">Wyłączony</string>
     <string name="chart_title24h">Aktywność 24h</string>
     <string name="chart_total_line">Razem</string>
     <string name="chart_filtered_line">Zablok.</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Wykluczono</string>
     <string name="excluded_tag">Ukryte</string>
     <string name="targets_label">celów</string>
-    <string name="total_label">razem</string>
     <string name="blocked_label">blok.</string>
     <string name="firewall_on">Blokada</string>
     <string name="firewall_off">Zapora</string>

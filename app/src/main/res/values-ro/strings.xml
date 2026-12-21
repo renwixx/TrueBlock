@@ -48,7 +48,6 @@
     <string name="snooze">Amână</string>
     <string name="resume">Reia</string>
     <string name="home_blocked_prefix">Blocat</string>
-    <string name="home_out_of">din</string>
     <string name="home_requests_suffix">cereri</string>
     <string name="home_params_removed">trackere eliminate</string>
     <string name="home_domains">domenii</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Acțiuni</string>
     <string name="detail_add_blocked">Blochează (exact)</string>
-    <string name="detail_added_blocked">✓ Blocat</string>
     <string name="detail_block_for_apps">Blochează pentru aplicații...</string>
     <string name="detail_add_allowed">Permite (excepție)</string>
-    <string name="detail_added_allowed">✓ Permis</string>
     <string name="detail_edit_custom_rule">Creează regulă proprie...</string>
     <string name="detail_copy_clipboard">Copiază</string>
     <string name="detail_info">Detalii</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Cereri</string>
     <string name="kpi_allowed">permise</string>
     <string name="kpi_tracker_params">Trackere eliminate</string>
-    <string name="kpi_tap_to_edit_rules">Editează reguli</string>
-    <string name="kpi_cleaner_disabled">Oprit</string>
     <string name="kpi_cname_uncloaked">CNAME dezvăluite</string>
-    <string name="kpi_cname_depth">Adâncime</string>
-    <string name="kpi_uncloaking_off">Oprit</string>
     <string name="chart_title24h">Activitate 24h</string>
     <string name="chart_total_line">Total</string>
     <string name="chart_filtered_line">Blocat</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Excluse</string>
     <string name="excluded_tag">Ascuns</string>
     <string name="targets_label">ținte</string>
-    <string name="total_label">total</string>
     <string name="blocked_label">blocat</string>
     <string name="firewall_on">Blocat</string>
     <string name="firewall_off">Firewall</string>

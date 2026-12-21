@@ -48,7 +48,6 @@
     <string name="snooze">Tạm hoãn</string>
     <string name="resume">Tiếp tục</string>
     <string name="home_blocked_prefix">Đã chặn</string>
-    <string name="home_out_of">/</string>
     <string name="home_requests_suffix">yêu cầu</string>
     <string name="home_params_removed">đã lọc theo dõi</string>
     <string name="home_domains">tên miền</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Thao tác</string>
     <string name="detail_add_blocked">Chặn (Chính xác)</string>
-    <string name="detail_added_blocked">✓ Đã chặn (Tùy chỉnh)</string>
     <string name="detail_block_for_apps">Chặn cho ứng dụng...</string>
     <string name="detail_add_allowed">Cho phép (Ngoại lệ)</string>
-    <string name="detail_added_allowed">✓ Đã cho phép (Tùy chỉnh)</string>
     <string name="detail_edit_custom_rule">Quy tắc tùy chỉnh...</string>
     <string name="detail_copy_clipboard">Sao chép</string>
     <string name="detail_info">Chi tiết</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Yêu cầu</string>
     <string name="kpi_allowed">cho phép</string>
     <string name="kpi_tracker_params">Tham số đã lọc</string>
-    <string name="kpi_tap_to_edit_rules">Sửa quy tắc</string>
-    <string name="kpi_cleaner_disabled">Đang tắt</string>
     <string name="kpi_cname_uncloaked">Gỡ ẩn CNAME</string>
-    <string name="kpi_cname_depth">Độ sâu</string>
-    <string name="kpi_uncloaking_off">Đang tắt</string>
     <string name="chart_title24h">Hoạt động 24 giờ</string>
     <string name="chart_total_line">Tổng</string>
     <string name="chart_filtered_line">Đã chặn</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Đã loại trừ</string>
     <string name="excluded_tag">Đã ẩn</string>
     <string name="targets_label">mục tiêu</string>
-    <string name="total_label">tổng</string>
     <string name="blocked_label">chặn</string>
     <string name="firewall_on">Đã chặn</string>
     <string name="firewall_off">Tường lửa</string>

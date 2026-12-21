@@ -194,7 +194,6 @@ data class AppConfig(
 	val logFlushIntervalMs: Int = 350,
 	val logMaxBatchSize: Int = 512,
 	val accentArgb: Int = 0xFF2979FF.toInt(),
-	val isPureOled: Boolean = true,
 	val themeMode: Int = THEME_OLED,
 	val languageCode: String = "system",
 	val isAutoUpdateLists: Boolean = true,
@@ -326,7 +325,6 @@ data class AppConfig(
 		val clampedTheme = themeMode.coerceIn(THEME_OLED, THEME_LIGHT)
 		return copy(
 			themeMode = clampedTheme,
-			isPureOled = clampedTheme == THEME_OLED,
 			maxCnameDepth = maxCnameDepth.coerceIn(1, 16),
 			maxGenericCosmeticSelectors = maxGenericCosmeticSelectors.coerceIn(50, 5000),
 			maxAggEntries = maxAggEntries.coerceIn(10_000, 2_000_000),
@@ -428,7 +426,6 @@ class AppPrefs(ctx: Context) {
 			logFlushIntervalMs = _sp.getInt("log_flush_ms", 350),
 			logMaxBatchSize = _sp.getInt("log_max_batch", 512),
 			accentArgb = _sp.getInt("accent_argb", 0xFF2979FF.toInt()),
-			isPureOled = loadedThemeMode == THEME_OLED,
 			themeMode = loadedThemeMode,
 			languageCode = _sp.getString("app_language_code", "system") ?: "system",
 			isAutoUpdateLists = _sp.getBoolean("is_auto_update_lists", true),
@@ -514,7 +511,6 @@ class AppPrefs(ctx: Context) {
 			if (next.logFlushIntervalMs != prev.logFlushIntervalMs) ed.putInt("log_flush_ms", next.logFlushIntervalMs)
 			if (next.logMaxBatchSize != prev.logMaxBatchSize) ed.putInt("log_max_batch", next.logMaxBatchSize)
 			if (next.accentArgb != prev.accentArgb) ed.putInt("accent_argb", next.accentArgb)
-			if (next.isPureOled != prev.isPureOled) ed.putBoolean("is_pure_oled", next.isPureOled)
 			if (next.themeMode != prev.themeMode) ed.putInt("theme_mode", next.themeMode)
 			if (next.languageCode != prev.languageCode) ed.putString("app_language_code", next.languageCode)
 			if (next.isAutoUpdateLists != prev.isAutoUpdateLists) ed.putBoolean("is_auto_update_lists", next.isAutoUpdateLists)
@@ -609,7 +605,6 @@ class AppPrefs(ctx: Context) {
 				settingsObj.put("logFlushIntervalMs", cfg.logFlushIntervalMs)
 				settingsObj.put("logMaxBatchSize", cfg.logMaxBatchSize)
 				settingsObj.put("accentArgb", cfg.accentArgb)
-				settingsObj.put("isPureOled", cfg.isPureOled)
 				settingsObj.put("themeMode", cfg.themeMode)
 				settingsObj.put("languageCode", cfg.languageCode)
 				settingsObj.put("isAutoUpdateLists", cfg.isAutoUpdateLists)
@@ -819,7 +814,6 @@ class AppPrefs(ctx: Context) {
 						logMaxBatchSize = s.optInt("logMaxBatchSize", next.logMaxBatchSize),
 						accentArgb = s.optInt("accentArgb", next.accentArgb),
 						themeMode = importedTheme,
-						isPureOled = importedTheme == THEME_OLED,
 						languageCode = s.optString("languageCode", next.languageCode),
 						isAutoUpdateLists = s.optBoolean("isAutoUpdateLists", next.isAutoUpdateLists),
 						autoUpdateIntervalHours = s.optInt("autoUpdateIntervalHours", next.autoUpdateIntervalHours),

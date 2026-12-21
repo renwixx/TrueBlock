@@ -48,7 +48,6 @@
     <string name="snooze">Sospendi</string>
     <string name="resume">Riprendi</string>
     <string name="home_blocked_prefix">Bloccate</string>
-    <string name="home_out_of">su</string>
     <string name="home_requests_suffix">richieste</string>
     <string name="home_params_removed">tracker rimossi</string>
     <string name="home_domains">domini</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Azioni</string>
     <string name="detail_add_blocked">Blocca (Esatto)</string>
-    <string name="detail_added_blocked">✓ Bloccato (Pers.)</string>
     <string name="detail_block_for_apps">Blocca per app...</string>
     <string name="detail_add_allowed">Consenti (Eccezione)</string>
-    <string name="detail_added_allowed">✓ Consentito (Pers.)</string>
     <string name="detail_edit_custom_rule">Regola pers...</string>
     <string name="detail_copy_clipboard">Copia</string>
     <string name="detail_info">Dettagli</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Richieste</string>
     <string name="kpi_allowed">consentite</string>
     <string name="kpi_tracker_params">Tracker rimossi</string>
-    <string name="kpi_tap_to_edit_rules">Regole</string>
-    <string name="kpi_cleaner_disabled">Spento</string>
     <string name="kpi_cname_uncloaked">CNAME svelati</string>
-    <string name="kpi_cname_depth">Profond.</string>
-    <string name="kpi_uncloaking_off">Spento</string>
     <string name="chart_title24h">Attività 24h</string>
     <string name="chart_total_line">Totale</string>
     <string name="chart_filtered_line">Bloccate</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Escluse</string>
     <string name="excluded_tag">Nascosto</string>
     <string name="targets_label">target</string>
-    <string name="total_label">totale</string>
     <string name="blocked_label">blocc.</string>
     <string name="firewall_on">Bloccata</string>
     <string name="firewall_off">Firewall</string>

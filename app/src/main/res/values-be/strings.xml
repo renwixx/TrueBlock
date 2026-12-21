@@ -48,7 +48,6 @@
     <string name="snooze">Паўза</string>
     <string name="resume">Аднавіць</string>
     <string name="home_blocked_prefix">Заблакіравана</string>
-    <string name="home_out_of">з</string>
     <string name="home_requests_suffix">запытаў</string>
     <string name="home_params_removed">трэкераў выдалена</string>
     <string name="home_domains">даменаў</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Дзеянні</string>
     <string name="detail_add_blocked">Заблакіраваць (дакладна)</string>
-    <string name="detail_added_blocked">✓ У чорным спісе</string>
     <string name="detail_block_for_apps">Заблакіраваць для праграмы...</string>
     <string name="detail_add_allowed">Дазволіць (выключэнне)</string>
-    <string name="detail_added_allowed">✓ У белым спісе</string>
     <string name="detail_edit_custom_rule">Стварыць сваё правіла...</string>
     <string name="detail_copy_clipboard">Капіраваць</string>
     <string name="detail_info">Падрабязнасці</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Запыты</string>
     <string name="kpi_allowed">дазвол.</string>
     <string name="kpi_tracker_params">Выдалена трэкераў</string>
-    <string name="kpi_tap_to_edit_rules">Наладзіць правілы</string>
-    <string name="kpi_cleaner_disabled">Выключана</string>
     <string name="kpi_cname_uncloaked">CNAME раскрыта</string>
-    <string name="kpi_cname_depth">Глыбіня</string>
-    <string name="kpi_uncloaking_off">Выключана</string>
     <string name="chart_title24h">Запыты за 24 г</string>
     <string name="chart_total_line">Усяго</string>
     <string name="chart_filtered_line">Блок</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Выключана</string>
     <string name="excluded_tag">Схавана</string>
     <string name="targets_label">мэтаў</string>
-    <string name="total_label">усяго</string>
     <string name="blocked_label">блок</string>
     <string name="firewall_on">Блок сеткі</string>
     <string name="firewall_off">Фаервол</string>

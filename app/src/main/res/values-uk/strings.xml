@@ -48,7 +48,6 @@
     <string name="snooze">Пауза</string>
     <string name="resume">Відновити</string>
     <string name="home_blocked_prefix">Заблоковано</string>
-    <string name="home_out_of">із</string>
     <string name="home_requests_suffix">запитів</string>
     <string name="home_params_removed">трекерів видалено</string>
     <string name="home_domains">доменів</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Дії</string>
     <string name="detail_add_blocked">Заблокувати (точно)</string>
-    <string name="detail_added_blocked">✓ У чорному списку</string>
     <string name="detail_block_for_apps">Заблокувати для застосунку...</string>
     <string name="detail_add_allowed">Дозволити (виняток)</string>
-    <string name="detail_added_allowed">✓ У білому списку</string>
     <string name="detail_edit_custom_rule">Створити власне правило...</string>
     <string name="detail_copy_clipboard">Копіювати</string>
     <string name="detail_info">Деталі</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Запити</string>
     <string name="kpi_allowed">дозвол.</string>
     <string name="kpi_tracker_params">Видалено трекерів</string>
-    <string name="kpi_tap_to_edit_rules">Налаштувати правила</string>
-    <string name="kpi_cleaner_disabled">Вимкнено</string>
     <string name="kpi_cname_uncloaked">CNAME розкрито</string>
-    <string name="kpi_cname_depth">Глибина</string>
-    <string name="kpi_uncloaking_off">Вимкнено</string>
     <string name="chart_title24h">Запити за 24 год</string>
     <string name="chart_total_line">Усього</string>
     <string name="chart_filtered_line">Блок</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Виключено</string>
     <string name="excluded_tag">Приховано</string>
     <string name="targets_label">цілей</string>
-    <string name="total_label">усього</string>
     <string name="blocked_label">блок</string>
     <string name="firewall_on">Блок мережі</string>
     <string name="firewall_off">Фаєрвол</string>

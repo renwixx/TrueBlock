@@ -48,7 +48,6 @@
     <string name="snooze">Suspendre</string>
     <string name="resume">Reprendre</string>
     <string name="home_blocked_prefix">Bloquées</string>
-    <string name="home_out_of">sur</string>
     <string name="home_requests_suffix">requêtes</string>
     <string name="home_params_removed">traqueurs nettoyés</string>
     <string name="home_domains">domaines</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Actions</string>
     <string name="detail_add_blocked">Bloquer (Exact)</string>
-    <string name="detail_added_blocked">✓ Bloqué (Perso)</string>
     <string name="detail_block_for_apps">Bloquer pour des applis...</string>
     <string name="detail_add_allowed">Autoriser (Exception)</string>
-    <string name="detail_added_allowed">✓ Autorisé (Perso)</string>
     <string name="detail_edit_custom_rule">Règle perso...</string>
     <string name="detail_copy_clipboard">Copier</string>
     <string name="detail_info">Détails</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Requêtes</string>
     <string name="kpi_allowed">autorisées</string>
     <string name="kpi_tracker_params">Traqueurs retirés</string>
-    <string name="kpi_tap_to_edit_rules">Règles</string>
-    <string name="kpi_cleaner_disabled">Désactivé</string>
     <string name="kpi_cname_uncloaked">CNAME révélés</string>
-    <string name="kpi_cname_depth">Profond.</string>
-    <string name="kpi_uncloaking_off">Désactivé</string>
     <string name="chart_title24h">Activité 24h</string>
     <string name="chart_total_line">Total</string>
     <string name="chart_filtered_line">Bloquées</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Exclues</string>
     <string name="excluded_tag">Masqué</string>
     <string name="targets_label">cibles</string>
-    <string name="total_label">total</string>
     <string name="blocked_label">bloq.</string>
     <string name="firewall_on">Bloquée</string>
     <string name="firewall_off">Pare-feu</string>

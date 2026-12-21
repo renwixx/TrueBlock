@@ -48,7 +48,6 @@
     <string name="snooze">一時停止</string>
     <string name="resume">再開</string>
     <string name="home_blocked_prefix">ブロック</string>
-    <string name="home_out_of">/</string>
     <string name="home_requests_suffix">件</string>
     <string name="home_params_removed">追跡パラメータ削除</string>
     <string name="home_domains">ドメイン</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">操作</string>
     <string name="detail_add_blocked">ブロック（完全一致）</string>
-    <string name="detail_added_blocked">✓ ブロック済（カスタム）</string>
     <string name="detail_block_for_apps">アプリ別にブロック...</string>
     <string name="detail_add_allowed">許可（例外）</string>
-    <string name="detail_added_allowed">✓ 許可済（カスタム）</string>
     <string name="detail_edit_custom_rule">カスタムルール...</string>
     <string name="detail_copy_clipboard">コピー</string>
     <string name="detail_info">詳細</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">リクエスト</string>
     <string name="kpi_allowed">許可</string>
     <string name="kpi_tracker_params">追跡削除</string>
-    <string name="kpi_tap_to_edit_rules">ルール編集</string>
-    <string name="kpi_cleaner_disabled">オフ</string>
     <string name="kpi_cname_uncloaked">CNAME 解除</string>
-    <string name="kpi_cname_depth">深度</string>
-    <string name="kpi_uncloaking_off">オフ</string>
     <string name="chart_title24h">24 時間アクティビティ</string>
     <string name="chart_total_line">合計</string>
     <string name="chart_filtered_line">ブロック</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">除外済み</string>
     <string name="excluded_tag">非表示</string>
     <string name="targets_label">件の対象</string>
-    <string name="total_label">合計</string>
     <string name="blocked_label">ブロック</string>
     <string name="firewall_on">遮断中</string>
     <string name="firewall_off">FW</string>

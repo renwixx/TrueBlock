@@ -48,7 +48,6 @@
     <string name="snooze">Pauza</string>
     <string name="resume">Davom etish</string>
     <string name="home_blocked_prefix">Bloklandi</string>
-    <string name="home_out_of">/</string>
     <string name="home_requests_suffix">soʻrov</string>
     <string name="home_params_removed">treker oʻchirildi</string>
     <string name="home_domains">domen</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">Amallar</string>
     <string name="detail_add_blocked">Bloklash (aniq)</string>
-    <string name="detail_added_blocked">✓ Bloklangan</string>
     <string name="detail_block_for_apps">Ilova(lar) uchun bloklash...</string>
     <string name="detail_add_allowed">Ruxsat (istisno)</string>
-    <string name="detail_added_allowed">✓ Ruxsat etilgan</string>
     <string name="detail_edit_custom_rule">Maxsus qoida yaratish...</string>
     <string name="detail_copy_clipboard">Nusxalash</string>
     <string name="detail_info">Tafsilotlar</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">Soʻrovlar</string>
     <string name="kpi_allowed">ruxsat</string>
     <string name="kpi_tracker_params">Oʻchirilgan treker</string>
-    <string name="kpi_tap_to_edit_rules">Qoidalarni sozlash</string>
-    <string name="kpi_cleaner_disabled">Oʻchiq</string>
     <string name="kpi_cname_uncloaked">CNAME ochildi</string>
-    <string name="kpi_cname_depth">Chuqurlik</string>
-    <string name="kpi_uncloaking_off">Oʻchiq</string>
     <string name="chart_title24h">24 soatlik faollik</string>
     <string name="chart_total_line">Jami</string>
     <string name="chart_filtered_line">Blok</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">Chiqarildi</string>
     <string name="excluded_tag">Yashirin</string>
     <string name="targets_label">manzil</string>
-    <string name="total_label">jami</string>
     <string name="blocked_label">blok</string>
     <string name="firewall_on">Bloklangan</string>
     <string name="firewall_off">Fayrvol</string>

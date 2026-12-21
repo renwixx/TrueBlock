@@ -48,7 +48,6 @@
     <string name="snooze">일시보류</string>
     <string name="resume">재개</string>
     <string name="home_blocked_prefix">차단</string>
-    <string name="home_out_of">/</string>
     <string name="home_requests_suffix">건</string>
     <string name="home_params_removed">추적기 제거됨</string>
     <string name="home_domains">도메인</string>
@@ -105,10 +104,8 @@
     <string name="act_ext_placeholder">apk, pdf, zip, js</string>
     <string name="detail_actions">작업</string>
     <string name="detail_add_blocked">차단 (정확 일치)</string>
-    <string name="detail_added_blocked">✓ 차단됨 (사용자)</string>
     <string name="detail_block_for_apps">특정 앱만 차단...</string>
     <string name="detail_add_allowed">허용 (예외)</string>
-    <string name="detail_added_allowed">✓ 허용됨 (사용자)</string>
     <string name="detail_edit_custom_rule">사용자 규칙...</string>
     <string name="detail_copy_clipboard">복사</string>
     <string name="detail_info">세부 정보</string>
@@ -171,11 +168,7 @@
     <string name="kpi_total_requests">요청</string>
     <string name="kpi_allowed">허용</string>
     <string name="kpi_tracker_params">추적기 제거</string>
-    <string name="kpi_tap_to_edit_rules">규칙 편집</string>
-    <string name="kpi_cleaner_disabled">꺼짐</string>
     <string name="kpi_cname_uncloaked">CNAME 해제</string>
-    <string name="kpi_cname_depth">깊이</string>
-    <string name="kpi_uncloaking_off">꺼짐</string>
     <string name="chart_title24h">24시간 활동</string>
     <string name="chart_total_line">전체</string>
     <string name="chart_filtered_line">차단</string>
@@ -209,7 +202,6 @@
     <string name="excluded_prefix">제외됨</string>
     <string name="excluded_tag">숨김</string>
     <string name="targets_label">대상</string>
-    <string name="total_label">전체</string>
     <string name="blocked_label">차단</string>
     <string name="firewall_on">차단됨</string>
     <string name="firewall_off">방화벽</string>
