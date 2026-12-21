@@ -203,4 +203,21 @@ class AppPrefsAndBackupTest {
 		assertTrue(imported.any { it.pattern == "allowed.site.net" && it.isAllow })
 		assertTrue(imported.any { it.pattern == "news.com/ads/*" && it.isRoute && it.matchMode == MODE_WILDCARD })
 	}
+
+	@Test
+	fun declarativePrefSchemaCoversEveryAppConfigFieldWithUniqueKeys() {
+		val appConfigFields = AppConfig::class.java.declaredFields
+			.filter { !java.lang.reflect.Modifier.isStatic(it.modifiers) && !it.isSynthetic }
+		assertEquals(
+			"CONFIG_PREF_FIELDS must cover every AppConfig property",
+			appConfigFields.size,
+			CONFIG_PREF_FIELDS.size,
+		)
+
+		val spKeys = CONFIG_PREF_FIELDS.map { it.spKey }
+		assertEquals("Duplicate SharedPreferences keys in CONFIG_PREF_FIELDS", spKeys.size, spKeys.toSet().size)
+
+		val jsonKeys = CONFIG_PREF_FIELDS.mapNotNull { it.jsonKey }
+		assertEquals("Duplicate JSON keys in CONFIG_PREF_FIELDS", jsonKeys.size, jsonKeys.toSet().size)
+	}
 }
