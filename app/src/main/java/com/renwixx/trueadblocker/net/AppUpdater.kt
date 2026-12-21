@@ -19,11 +19,13 @@ import com.renwixx.trueadblocker.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
@@ -75,19 +77,41 @@ object AppUpdater {
 	}
 
 	fun checkForUpdate(): Result<UpdateInfo?> {
-		return runCatching {
-			val rolling = runCatching { fetchManifest(ROLLING_MANIFEST_URL) }.getOrNull()
-			val stable = runCatching { fetchManifest(STABLE_MANIFEST_URL) }.getOrNull()
-			if (rolling == null && stable == null)
-				return@runCatching null
+		return checkForUpdateFromFetchers(
+			fetchRolling = { fetchManifest(ROLLING_MANIFEST_URL) },
+			fetchStable = { fetchManifest(STABLE_MANIFEST_URL) },
+			localVersionCode = BuildConfig.VERSION_CODE,
+			localCommit = BuildConfig.BUILD_COMMIT,
+		)
+	}
 
+	internal fun checkForUpdateFromFetchers(
+		fetchRolling: () -> UpdateInfo?,
+		fetchStable: () -> UpdateInfo?,
+		localVersionCode: Int,
+		localCommit: String,
+	): Result<UpdateInfo?> {
+		val rollingRes = runCatching(fetchRolling)
+		val stableRes = runCatching(fetchStable)
+		if (rollingRes.isFailure && stableRes.isFailure) {
+			val err = rollingRes.exceptionOrNull() ?: stableRes.exceptionOrNull()
+				?: IOException("Failed to reach update server")
+			return Result.failure(err)
+		}
+
+		val rolling = rollingRes.getOrNull()
+		val stable = stableRes.getOrNull()
+		if (rolling == null && stable == null)
+			return Result.success(null)
+
+		return Result.success(
 			pickBestUpdate(
 				rolling = rolling,
 				stable = stable,
-				localVersionCode = BuildConfig.VERSION_CODE,
-				localCommit = BuildConfig.BUILD_COMMIT,
+				localVersionCode = localVersionCode,
+				localCommit = localCommit,
 			)
-		}
+		)
 	}
 
 	internal fun pickBestUpdate(
@@ -131,13 +155,39 @@ object AppUpdater {
 		return false
 	}
 
+	internal fun isTrustedApkUrl(rawUrl: String): Boolean {
+		val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return false
+		if (!parsed.isHttps)
+			return false
+		val host = parsed.host.lowercase()
+		return when {
+			host == "github.com" -> {
+				val prefix = "/renwixx/TrueBlock/releases/download/"
+				parsed.encodedPath.startsWith(prefix, ignoreCase = true) && parsed.encodedPath.length > prefix.length
+			}
+			host == "objects.githubusercontent.com" -> true
+			host == "release-assets.githubusercontent.com" -> true
+			else -> false
+		}
+	}
+
+	internal fun isValidSha256Hex(raw: String): Boolean {
+		val s = raw.trim()
+		if (s.length != 64)
+			return false
+		return s.all { c -> c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F' }
+	}
+
 	internal fun parseManifest(body: String): UpdateInfo? {
 		val trimmed = body.trim()
 		if (trimmed.isEmpty())
 			return null
 		val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return null
 		val apkUrl = obj.optString("apkUrl", "").trim()
-		if (!apkUrl.startsWith("https://"))
+		if (!isTrustedApkUrl(apkUrl))
+			return null
+		val sha256 = obj.optString("sha256", "").trim().lowercase()
+		if (!isValidSha256Hex(sha256))
 			return null
 
 		return UpdateInfo(
@@ -146,7 +196,7 @@ object AppUpdater {
 			commit = obj.optString("commit", ""),
 			notes = obj.optString("notes", ""),
 			apkUrl = apkUrl,
-			sha256 = obj.optString("sha256", "").trim().lowercase(),
+			sha256 = sha256,
 			isAlert = obj.optBoolean("alert", false),
 		)
 	}
@@ -159,10 +209,12 @@ object AppUpdater {
 			.build()
 
 		return _http.newCall(req).execute().use { resp ->
-			if (!resp.isSuccessful)
+			if (resp.code == 404)
 				return null
-			val body = resp.body?.string() ?: return null
-			parseManifest(body)
+			if (!resp.isSuccessful)
+				throw IOException("HTTP ${resp.code}")
+			val body = resp.body?.string() ?: throw IOException("Empty manifest body")
+			parseManifest(body) ?: throw IOException("Invalid update manifest")
 		}
 	}
 
@@ -226,8 +278,10 @@ object AppUpdater {
 		onProgress: (Float) -> Unit,
 	): Result<File> {
 		return runCatching {
-			if (!info.apkUrl.startsWith("https://"))
-				throw IllegalArgumentException("Only HTTPS update URLs are allowed")
+			if (!isTrustedApkUrl(info.apkUrl))
+				throw SecurityException("Untrusted update APK URL")
+			if (!isValidSha256Hex(info.sha256))
+				throw SecurityException("Missing or invalid APK SHA-256 checksum")
 
 			val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
 			val partFile = File(dir, "TrueBlock-update.apk.part")
@@ -241,6 +295,9 @@ object AppUpdater {
 			_http.newCall(req).execute().use { resp ->
 				if (!resp.isSuccessful)
 					throw IllegalStateException("HTTP ${resp.code}")
+				val finalUrl = resp.request.url
+				if (!isTrustedApkUrl(finalUrl.toString()))
+					throw SecurityException("Update redirected to untrusted URL: ${finalUrl.host}")
 				val body = resp.body ?: throw IllegalStateException("Empty APK response")
 				val total = body.contentLength()
 				val md = MessageDigest.getInstance("SHA-256")
@@ -262,12 +319,10 @@ object AppUpdater {
 					}
 				}
 
-				if (info.sha256.isNotEmpty()) {
-					val actualHex = md.digest().joinToString("") { "%02x".format(it) }
-					if (!actualHex.equals(info.sha256, ignoreCase = true)) {
-						partFile.delete()
-						throw SecurityException("APK SHA-256 checksum mismatch")
-					}
+				val actualHex = md.digest().joinToString("") { "%02x".format(it) }
+				if (!actualHex.equals(info.sha256, ignoreCase = true)) {
+					partFile.delete()
+					throw SecurityException("APK SHA-256 checksum mismatch")
 				}
 			}
 

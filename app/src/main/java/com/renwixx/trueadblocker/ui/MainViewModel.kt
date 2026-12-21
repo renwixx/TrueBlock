@@ -289,25 +289,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			checkForUpdates(isSilent = true)
 	}
 
-	private class SnapshotOffsetPagingSource<T : Any>(
+	internal class SnapshotOffsetPagingSource<T : Any>(
 		private val loader: suspend (limit: Int, offset: Int) -> List<T>,
 	) : PagingSource<Int, T>() {
 		override fun getRefreshKey(state: PagingState<Int, T>): Int? {
 			val anchor = state.anchorPosition ?: return null
 			val page = state.closestPageToPosition(anchor) ?: return null
-			return page.prevKey?.plus(state.config.pageSize) ?: page.nextKey?.minus(state.config.pageSize)
+			val pageStart = page.prevKey ?: page.nextKey?.minus(page.data.size)?.coerceAtLeast(0) ?: 0
+			return pageStart.coerceAtLeast(0)
 		}
 
+		// prevKey stores the current page's start offset so Prepend loads [max(0, end - loadSize), end) with zero overlap
 		override suspend fun load(params: LoadParams<Int>): LoadResult<Int, T> {
-			val offset = (params.key ?: 0).coerceAtLeast(0)
-			val limit = params.loadSize
 			return try {
-				val items = loader(limit, offset)
-				LoadResult.Page(
-					data = items,
-					prevKey = if (offset == 0) null else (offset - limit).coerceAtLeast(0),
-					nextKey = if (items.size < limit) null else offset + items.size,
-				)
+				when (params) {
+					is LoadParams.Prepend -> {
+						val endExclusive = params.key.coerceAtLeast(0)
+						if (endExclusive == 0) {
+							return LoadResult.Page(data = emptyList(), prevKey = null, nextKey = null)
+						}
+						val startOffset = (endExclusive - params.loadSize).coerceAtLeast(0)
+						val count = endExclusive - startOffset
+						val items = loader(count, startOffset)
+						LoadResult.Page(
+							data = items,
+							prevKey = if (startOffset == 0) null else startOffset,
+							nextKey = if (items.isEmpty()) null else startOffset + items.size,
+						)
+					}
+					else -> {
+						val offset = (params.key ?: 0).coerceAtLeast(0)
+						val limit = params.loadSize
+						val items = loader(limit, offset)
+						LoadResult.Page(
+							data = items,
+							prevKey = if (offset == 0) null else offset,
+							nextKey = if (items.size < limit) null else offset + items.size,
+						)
+					}
+				}
 			} catch (t: Throwable) {
 				LoadResult.Error(t)
 			}

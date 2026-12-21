@@ -1000,7 +1000,7 @@ class RuleEngine(
 				id = safeId,
 				title = title,
 				url = "file://${dstFile.absolutePath}",
-				category = "Custom",
+				category = "Custom Local",
 				desc = "Imported local filter file",
 				isHighlight = false,
 				isEnabled = true,

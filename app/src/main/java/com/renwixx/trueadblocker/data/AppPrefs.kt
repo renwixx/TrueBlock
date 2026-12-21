@@ -914,7 +914,7 @@ class AppPrefs(ctx: Context) {
 							id = safeId,
 							title = o.getString("title"),
 							url = rawUrl,
-							category = o.optString("category", "Custom"),
+							category = o.optString("category", "Custom URL"),
 							desc = o.optString("desc", ""),
 							isHighlight = o.optBoolean("isHighlight", false),
 							isEnabled = o.optBoolean("isEnabled", false),

@@ -193,7 +193,7 @@ object TranslationManager {
 		"Security" -> ctx.getString(R.string.cat_security)
 		"Web Routes & Ads" -> ctx.getString(R.string.cat_web_routes)
 		"Custom URL" -> ctx.getString(R.string.cat_custom_url)
-		"Custom Local" -> ctx.getString(R.string.cat_custom_local)
+		"Custom Local", "Custom" -> ctx.getString(R.string.cat_custom_local)
 		else -> raw
 	}
 

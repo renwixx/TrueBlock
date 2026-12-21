@@ -130,6 +130,9 @@ class TranslationManagerAndChartTest {
 		assertEquals(ruCtx.getString(R.string.transport_mobile), TranslationManager.localizeTransport(ruCtx, "Mobile"))
 		assertEquals("Wi-Fi", TranslationManager.localizeTransport(ruCtx, "Wi-Fi"))
 		assertEquals(ruCtx.getString(R.string.cat_ads_trackers), TranslationManager.localizeBlocklistCategory(ruCtx, "Ads & Trackers"))
+		assertEquals(ruCtx.getString(R.string.cat_custom_local), TranslationManager.localizeBlocklistCategory(ruCtx, "Custom Local"))
+		assertEquals(ruCtx.getString(R.string.cat_custom_local), TranslationManager.localizeBlocklistCategory(ruCtx, "Custom"))
+		assertEquals(ruCtx.getString(R.string.cat_custom_url), TranslationManager.localizeBlocklistCategory(ruCtx, "Custom URL"))
 		assertEquals(ruCtx.getString(R.string.rule_source_firewall), TranslationManager.localizeRuleSource(ruCtx, "Per-App Firewall"))
 		assertEquals(
 			"${ruCtx.getString(R.string.rule_source_custom)} (${ruCtx.getString(R.string.filter_allowed)} • ${ruCtx.getString(R.string.rule_mode_exact)} • ${ruCtx.getString(R.string.rule_route_tag)})",
