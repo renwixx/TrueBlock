@@ -2,9 +2,9 @@ package com.renwixx.trueadblocker.engine
 
 import com.renwixx.trueadblocker.BuildConfig
 import com.renwixx.trueadblocker.data.BlocklistSource
+import com.renwixx.trueadblocker.net.SharedHttp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -25,7 +25,7 @@ data class GitHubRawListCandidate(
 )
 
 object GitHubBlocklistExplorer {
-	private val _http = OkHttpClient.Builder()
+	private val _http = SharedHttp.newBuilder()
 		.connectTimeout(15, TimeUnit.SECONDS)
 		.readTimeout(20, TimeUnit.SECONDS)
 		.build()

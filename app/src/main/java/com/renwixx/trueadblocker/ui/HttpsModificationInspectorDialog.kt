@@ -1319,34 +1319,7 @@ fun HttpsModificationInspectorDialog(
 }
 
 internal fun rootDomainForCosmetic(rawHost: String): String {
-	val host = rawHost.trim().lowercase().trimEnd('.')
-	if (host.isEmpty() || !host.contains('.'))
-		return host
-	if (host.all { it.isDigit() || it == '.' } || host.contains(':'))
-		return host
-
-	val parts = host.split('.').filter { it.isNotEmpty() }
-	if (parts.size <= 2)
-		return host
-
-	val lastTwo = "${parts[parts.size - 2]}.${parts[parts.size - 1]}"
-	val multiLevelTlds = setOf(
-		"co.uk", "org.uk", "ac.uk", "gov.uk",
-		"com.ua", "org.ua", "net.ua", "in.ua", "kiev.ua",
-		"com.au", "net.au", "org.au",
-		"com.br", "net.br", "org.br",
-		"co.jp", "ne.jp", "or.jp",
-		"co.kr", "or.kr",
-		"com.cn", "net.cn", "org.cn",
-		"com.tr", "gen.tr", "org.tr",
-		"co.il", "co.in", "co.nz", "co.za",
-		"com.mx", "com.ar", "com.pl", "com.sg", "com.hk", "com.tw",
-	)
-	return if (multiLevelTlds.contains(lastTwo) && parts.size >= 3) {
-		"${parts[parts.size - 3]}.$lastTwo"
-	} else {
-		lastTwo
-	}
+	return com.renwixx.trueadblocker.engine.RuleEngine.extractRegistrableDomain(rawHost)
 }
 
 internal fun stripMetaCspForPreview(html: String): String {

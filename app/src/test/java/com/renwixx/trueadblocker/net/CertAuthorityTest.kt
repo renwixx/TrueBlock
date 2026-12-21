@@ -82,4 +82,30 @@ class CertAuthorityTest {
 		// notBefore = now - 1 day, notAfter = now + 397 days => ~398 days
 		assertTrue(validityMs in (397L * 86_400_000L)..(399L * 86_400_000L))
 	}
+
+	@Test
+	fun sharedNetHelpersAndRandomMemPasswordWorkSafelyOnJvm() {
+		val rng = java.security.SecureRandom()
+		val p1 = String(CertAuthority.generateRandomPassword(rng))
+		val p2 = String(CertAuthority.generateRandomPassword(rng))
+		assertEquals(24, p1.length)
+		assertEquals(24, p2.length)
+		assertTrue(p1 != p2)
+
+		val c1 = SharedHttp.newBuilder().build()
+		val c2 = SharedHttp.newBuilder().build()
+		assertTrue("Derived clients must share connectionPool", c1.connectionPool === c2.connectionPool)
+		assertTrue("Derived clients must share dispatcher", c1.dispatcher === c2.dispatcher)
+
+		val tf = namedDaemonThreadFactory("tb-test")
+		val t1 = tf.newThread {}
+		val t2 = tf.newThread {}
+		assertTrue(t1.isDaemon)
+		assertEquals("tb-test-1", t1.name)
+		assertEquals("tb-test-2", t2.name)
+
+		// Must never throw under non-Robolectric JVM tests
+		AppLog.w("CertAuthorityTest", "jvm-safe warning", IllegalStateException("test"))
+		AppLog.e("CertAuthorityTest", "jvm-safe error")
+	}
 }

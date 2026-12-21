@@ -36,6 +36,7 @@ import com.renwixx.trueadblocker.data.ProxyProfile
 import com.renwixx.trueadblocker.data.RawLog
 import com.renwixx.trueadblocker.data.RuleSourceStatRow
 import com.renwixx.trueadblocker.data.TrackerParamStat
+import com.renwixx.trueadblocker.data.TrafficTotalsEntity
 import com.renwixx.trueadblocker.data.escapeSqlLike
 import com.renwixx.trueadblocker.engine.GitHubBlocklistExplorer
 import com.renwixx.trueadblocker.engine.GitHubRawListCandidate
@@ -62,6 +63,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -150,16 +152,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	val rulesRevision = engine.revision
 	val caStatus = ca.status
 
-	val totalRequests: StateFlow<Long> = _db.trafficDao().observeTotalRequests()
+	private val _totals: StateFlow<TrafficTotalsEntity> = _db.trafficDao().observeTotalsEntity()
+		.map { it ?: TrafficTotalsEntity() }
+		.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrafficTotalsEntity())
+
+	val totalRequests: StateFlow<Long> = _totals
+		.map { it.totalRequests }
 		.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
-	val totalBlocked: StateFlow<Long> = _db.trafficDao().observeTotalBlocked()
+	val totalBlocked: StateFlow<Long> = _totals
+		.map { it.totalBlocked }
 		.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
-	val totalAllowed: StateFlow<Long> = _db.trafficDao().observeTotalAllowed()
+	val totalAllowed: StateFlow<Long> = _totals
+		.map { it.totalAllowed }
 		.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
-	val totalCnameUncloaked: StateFlow<Long> = _db.trafficDao().observeTotalCnameUncloaked()
+	val totalCnameUncloaked: StateFlow<Long> = _totals
+		.map { it.totalCname }
 		.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
 	val totalTrackerParamsRemoved: StateFlow<Long> = _db.trackerParamDao().observeTotalRemoved()
@@ -248,7 +258,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	val labelRevision: StateFlow<Int> = _labelRevision.asStateFlow()
 
 	private val _iconCache = LruCache<String, ImageBitmap>(400)
-	private val _iconCacheDir = File(_app.cacheDir, "app_icons").apply { mkdirs() }
+	private val _iconCacheDir = File(_app.cacheDir, "app_icons")
 	private val _fastLabels = ConcurrentHashMap<String, String>(128)
 	private val _pendingLookups: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
@@ -264,9 +274,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 	)
 
 	init {
-		for ((k, v) in _labelSp.all) {
-			if (v is String)
-				_fastLabels[k] = v
+		viewModelScope.launch(Dispatchers.IO) {
+			_iconCacheDir.mkdirs()
+			var loadedAny = false
+			for ((k, v) in _labelSp.all) {
+				if (v is String && _fastLabels.putIfAbsent(k, v) == null)
+					loadedAny = true
+			}
+			if (loadedAny)
+				_labelRevision.value = _labelRevision.value + 1
 		}
 		loadInstalledAppsIfNeeded()
 		if (prefs.state.value.isAutoCheckUpdates && AppUpdater.state.value is UpdateUiState.Idle)
@@ -1083,6 +1099,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 			d.setBounds(0, 0, w, h)
 			d.draw(canvas)
 			runCatching {
+				_iconCacheDir.mkdirs()
 				FileOutputStream(diskFile).use { fos ->
 					bmp.compress(Bitmap.CompressFormat.PNG, 90, fos)
 				}

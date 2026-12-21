@@ -635,7 +635,9 @@ class AdBlockVpnService : VpnService() {
 		}
 
 		// Establish new TUN interface BEFORE closing the old descriptor so kernel switches routes atomically without an unencrypted leak gap
-		val newPfd = runCatching { builder.establish() }.getOrNull()
+		val newPfd = runCatching { builder.establish() }
+			.onFailure { err -> AppLog.e(TAG, "VpnService.Builder.establish() failed", err) }
+			.getOrNull()
 		if (newPfd == null) {
 			handleMissingVpnConsent()
 			return
@@ -649,7 +651,7 @@ class AdBlockVpnService : VpnService() {
 		_loopFlag = loopActive
 
 		val workerCount = cfg.dnsWorkerThreads.coerceIn(2, 32)
-		val workers = Executors.newFixedThreadPool(workerCount)
+		val workers = Executors.newFixedThreadPool(workerCount, namedDaemonThreadFactory("tb-dns"))
 		_dnsWorkers = workers
 
 		val writeLock = Any()
@@ -1135,6 +1137,7 @@ class AdBlockVpnService : VpnService() {
 		const val ACTION_RESUME = "com.renwixx.trueadblocker.RESUME_VPN"
 		const val EXTRA_SNOOZE_MINUTES = "snooze_minutes"
 
+		private const val TAG = "AdBlockVpnService"
 		private const val CHANNEL_ID = "trueadblocker_vpn_channel"
 		internal const val NOTIF_ID = 1001
 		private const val NOTIF_UPDATE_MIN_INTERVAL_MS = 2_000L

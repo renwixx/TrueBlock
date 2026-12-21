@@ -88,6 +88,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -815,7 +816,6 @@ fun ActivityScreen(vm: MainViewModel) {
 	val ctx = LocalContext.current
 	val haptics = LocalHapticFeedback.current
 	val lifecycleOwner = LocalLifecycleOwner.current
-	val nowMs = System.currentTimeMillis()
 
 	val rawListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 	val domainListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
@@ -823,6 +823,16 @@ fun ActivityScreen(vm: MainViewModel) {
 
 	var isResumed by remember {
 		mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+	}
+	var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+	LaunchedEffect(isResumed, filter) {
+		if (!isResumed)
+			return@LaunchedEffect
+		nowMs = System.currentTimeMillis()
+		while (true) {
+			delay(30_000L)
+			nowMs = System.currentTimeMillis()
+		}
 	}
 	DisposableEffect(lifecycleOwner) {
 		val obs = LifecycleEventObserver { _, event ->

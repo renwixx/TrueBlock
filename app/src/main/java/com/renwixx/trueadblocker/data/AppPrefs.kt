@@ -2,6 +2,7 @@ package com.renwixx.trueadblocker.data
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import com.renwixx.trueadblocker.engine.RuleEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -243,33 +244,14 @@ data class AppConfig(
 		val out = HashSet<String>()
 		trackParamExceptions["*"]?.forEach { out.add(it.lowercase()) }
 		val host = rawHost.trim().lowercase().trimEnd('.')
-		if (host.isNotEmpty()) {
-			trackParamExceptions[host]?.forEach { out.add(it.lowercase()) }
-			var dot = host.indexOf('.')
-			while (dot >= 0 && dot + 1 < host.length) {
-				val parent = host.substring(dot + 1)
-				trackParamExceptions[parent]?.forEach { out.add(it.lowercase()) }
-				dot = host.indexOf('.', dot + 1)
-			}
+		RuleEngine.forEachHostAndParent(host) { zone ->
+			trackParamExceptions[zone]?.forEach { out.add(it.lowercase()) }
 		}
 		return out
 	}
 
 	fun matchesHostOrParent(rawHost: String, domains: Set<String>): Boolean {
-		if (domains.isEmpty())
-			return false
-		val host = rawHost.trim().lowercase().trimEnd('.')
-		if (host.isEmpty())
-			return false
-		if (domains.contains(host))
-			return true
-		var dot = host.indexOf('.')
-		while (dot >= 0 && dot + 1 < host.length) {
-			if (domains.contains(host.substring(dot + 1)))
-				return true
-			dot = host.indexOf('.', dot + 1)
-		}
-		return false
+		return RuleEngine.matchesHostOrParent(rawHost, domains)
 	}
 
 	fun hasActiveUpstreamProxy(): Boolean {

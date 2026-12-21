@@ -51,10 +51,11 @@ class TunL3Router(
 	private val _tcpMss = (_tunMtu - 40).coerceIn(536, DEFAULT_TCP_MSS)
 	private val _pool: ExecutorService = ThreadPoolExecutor(
 		8,
-		2048,
+		MAX_WORKER_THREADS,
 		60L,
 		TimeUnit.SECONDS,
 		SynchronousQueue(),
+		namedDaemonThreadFactory("tb-l3"),
 	)
 	private val _tcpSessions = ConcurrentHashMap<String, TcpFlowSession>(256)
 	private val _udpSessions = ConcurrentHashMap<String, UdpNatSession>(128)
@@ -435,6 +436,8 @@ class TunL3Router(
 				}
 			}
 			true
+		}.onFailure { err ->
+			AppLog.w(TAG, "L3 pool saturated: failed to dispatch SOCKS5 UDP session $sessionKey", err)
 		}.getOrDefault(false)
 
 		if (!isDispatched)
@@ -751,6 +754,7 @@ class TunL3Router(
 			}.getOrDefault(false)
 
 			if (!isDispatched) {
+				AppLog.w(TAG, "L3 pool saturated: dropped TCP session $flowKey")
 				_tcpSessions.remove(flowKey, session)
 				session.closeQuietly()
 				val rst = buildIpv4TcpPacket(dstIp, srcIp, dstPort, srcPort, 0L, (seqNum + 1L) and 0xFFFFFFFFL, FLAG_RST or FLAG_ACK, ByteArray(0))
@@ -1494,6 +1498,8 @@ class TunL3Router(
 	}
 
 	companion object {
+		private const val TAG = "TunL3Router"
+		private const val MAX_WORKER_THREADS = 384
 		const val FLAG_FIN = 0x01
 		const val FLAG_SYN = 0x02
 		const val FLAG_RST = 0x04

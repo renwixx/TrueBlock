@@ -154,10 +154,11 @@ class MitmProxy(
 
 		val exec = ThreadPoolExecutor(
 			4,
-			384,
+			MAX_WORKER_THREADS,
 			60L,
 			TimeUnit.SECONDS,
 			SynchronousQueue(),
+			namedDaemonThreadFactory("tb-mitm"),
 		)
 		_pool = exec
 		exec.execute {
@@ -165,10 +166,17 @@ class MitmProxy(
 				val client = runCatching { srv.accept() }.getOrNull() ?: break
 				val isSubmitted = runCatching {
 					exec.execute {
-						runCatching { handleClient(client) }
+						try {
+							handleClient(client)
+						} catch (e: Throwable) {
+							if (e !is java.io.IOException)
+								AppLog.w(TAG, "Unexpected error in MITM client handler", e)
+						}
 						runCatching { client.close() }
 					}
 					true
+				}.onFailure { err ->
+					AppLog.w(TAG, "MITM pool saturated: rejected connection", err)
 				}.getOrDefault(false)
 				if (!isSubmitted)
 					runCatching { client.close() }
@@ -430,7 +438,9 @@ class MitmProxy(
 		clientOut.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray())
 		clientOut.flush()
 
-		val sslCtx = runCatching { _ca.sslContextForHost(host, cfg.leafCertValidityDays) }.getOrNull() ?: return
+		val sslCtx = runCatching { _ca.sslContextForHost(host, cfg.leafCertValidityDays) }
+			.onFailure { err -> AppLog.w(TAG, "Failed to build TLS context for $host", err) }
+			.getOrNull() ?: return
 		val tlsServer = sslCtx.socketFactory.createSocket(
 			client,
 			host,
@@ -982,6 +992,8 @@ class MitmProxy(
 	}
 
 	companion object {
+		private const val TAG = "MitmProxy"
+		private const val MAX_WORKER_THREADS = 256
 		private val _tlsRejectedApps = MutableStateFlow<Set<String>>(emptySet())
 		val tlsRejectedApps: StateFlow<Set<String>> = _tlsRejectedApps.asStateFlow()
 

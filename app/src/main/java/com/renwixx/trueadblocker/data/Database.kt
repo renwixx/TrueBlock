@@ -16,6 +16,7 @@ import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.renwixx.trueadblocker.net.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -742,10 +743,10 @@ interface TrafficDao {
 	suspend fun trimRaw(maxRows: Int)
 
 	@Query("DELETE FROM hourly_traffic_stats WHERE hourEpoch < :minHourEpoch")
-	suspend fun trimHourlyBefore(minHourEpoch: Int)
+	suspend fun trimHourlyBefore(minHourEpoch: Long)
 
 	@Query("DELETE FROM app_hourly_traffic_stats WHERE hourEpoch < :minHourEpoch")
-	suspend fun trimAppHourlyBefore(minHourEpoch: Int)
+	suspend fun trimAppHourlyBefore(minHourEpoch: Long)
 
 	@Query("DELETE FROM daily_traffic_stats WHERE dayEpoch < :minDayEpoch")
 	suspend fun trimDailyBefore(minDayEpoch: Long)
@@ -1692,6 +1693,7 @@ class TrafficPipeline(
 				}
 
 				runCatching { _paramDao.upsertBatch(pBatch.values) }
+					.onFailure { err -> AppLog.w("TrafficPipeline", "Failed to persist tracker param batch", err) }
 			}
 		}
 	}
@@ -1869,7 +1871,7 @@ class TrafficPipeline(
 				if (cfg.isRawLoggingEnabled)
 					_dao.trimRaw(cfg.maxRawEntries)
 				val nowMs = System.currentTimeMillis()
-				val minHour = ((nowMs / 3_600_000L) - 72L).toInt()
+				val minHour = (nowMs / 3_600_000L) - 72L
 				_dao.trimHourlyBefore(minHour)
 				_dao.trimAppHourlyBefore(minHour)
 				_dao.trimDailyBefore((nowMs / 86_400_000L) - 35L)
@@ -1877,6 +1879,8 @@ class TrafficPipeline(
 				if (count > cfg.maxAggEntries)
 					_dao.trimOldestAgg((count - cfg.maxAggEntries) + 1000)
 			}
+		}.onFailure { err ->
+			AppLog.e("TrafficPipeline", "Failed to persist traffic batch", err)
 		}
 	}
 }

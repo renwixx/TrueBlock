@@ -64,7 +64,7 @@ object AppUpdater {
 	private val _state = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
 	val state: StateFlow<UpdateUiState> = _state.asStateFlow()
 
-	private val _http = OkHttpClient.Builder()
+	private val _http = SharedHttp.newBuilder()
 		.connectTimeout(12, TimeUnit.SECONDS)
 		.readTimeout(60, TimeUnit.SECONDS)
 		.followRedirects(true)

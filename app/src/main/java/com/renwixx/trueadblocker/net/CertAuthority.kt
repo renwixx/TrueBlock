@@ -51,22 +51,23 @@ private class CachedLeafSsl(
 	val expiresAtMs: Long,
 )
 
+private class CaMaterial(
+	val caKey: PrivateKey,
+	val caCert: X509Certificate,
+	val leafPair: KeyPair,
+)
+
 class CertAuthority(ctx: Context, isAutoLoad: Boolean = true) {
 	private val _certDir = File(ctx.applicationContext.filesDir, "certs").apply { mkdirs() }
 	private val _legacyP12File = File(_certDir, "trueadblocker_ca.p12")
 	private val _pemFile = File(_certDir, "TrueBlock-Root-CA.crt")
 	private val _legacyPwd = "trueadblocker_local_ca".toCharArray()
-	private val _memKsPwd = "leaf_mem_ks".toCharArray()
 	private val _rng = SecureRandom()
+	private val _memKsPwd = generateRandomPassword(_rng)
+	private val _hostLocks = Array(HOST_LOCK_STRIPES) { Any() }
 
 	@Volatile
-	private var _caKey: PrivateKey? = null
-
-	@Volatile
-	private var _caCert: X509Certificate? = null
-
-	@Volatile
-	private var _leafKeyPair: KeyPair? = null
+	private var _caMaterial: CaMaterial? = null
 
 	private val _sslCache = LruCache<String, CachedLeafSsl>(512)
 	private val _status = MutableStateFlow(CaStatus())
@@ -78,16 +79,16 @@ class CertAuthority(ctx: Context, isAutoLoad: Boolean = true) {
 	}
 
 	val isReady: Boolean
-		get() = _caKey != null && _caCert != null
+		get() = _caMaterial != null
 
 	fun refreshInstallState() {
-		val cert = _caCert ?: return
+		val cert = _caMaterial?.caCert ?: return
 		publishStatus(cert)
 	}
 
 	@Synchronized
 	fun loadExistingIfPresent(): Boolean {
-		if (_caKey != null && _caCert != null)
+		if (_caMaterial != null)
 			return true
 
 		if (loadFromAndroidKeyStore())
@@ -116,13 +117,14 @@ class CertAuthority(ctx: Context, isAutoLoad: Boolean = true) {
 				return false
 			}
 
-			_caKey = key
-			_caCert = effectiveCert
-			ensureLeafKey()
+			val leafPair = _caMaterial?.leafPair ?: generateRsaPair(_rng)
+			_caMaterial = CaMaterial(key, effectiveCert, leafPair)
 			if (_legacyP12File.exists())
 				_legacyP12File.delete()
 			publishStatus(effectiveCert)
 			true
+		}.onFailure { err ->
+			AppLog.w(TAG, "Failed to load Root CA from AndroidKeyStore", err)
 		}.getOrDefault(false)
 	}
 
@@ -145,13 +147,14 @@ class CertAuthority(ctx: Context, isAutoLoad: Boolean = true) {
 			aks.setEntry(KEYSTORE_ALIAS, KeyStore.PrivateKeyEntry(key, arrayOf(cert)), protection)
 
 			val importedKey = aks.getKey(KEYSTORE_ALIAS, null) as? PrivateKey ?: return false
-			_caKey = importedKey
-			_caCert = cert
-			ensureLeafKey()
+			val leafPair = _caMaterial?.leafPair ?: generateRsaPair(_rng)
+			_caMaterial = CaMaterial(importedKey, cert, leafPair)
 			writePemFile(cert)
 			_legacyP12File.delete()
 			publishStatus(cert)
 			true
+		}.onFailure { err ->
+			AppLog.w(TAG, "Failed to migrate legacy PKCS12 CA to AndroidKeyStore", err)
 		}.getOrDefault(false)
 	}
 
@@ -180,9 +183,8 @@ class CertAuthority(ctx: Context, isAutoLoad: Boolean = true) {
 		val caPair = kpg.generateKeyPair()
 		val cert = buildRootCaCertificate(caPair, _rng)
 
-		_caKey = caPair.private
-		_caCert = cert
-		ensureLeafKey()
+		val leafPair = _caMaterial?.leafPair ?: generateRsaPair(_rng)
+		_caMaterial = CaMaterial(caPair.private, cert, leafPair)
 		writePemFile(cert)
 		if (_legacyP12File.exists())
 			_legacyP12File.delete()
@@ -193,7 +195,7 @@ class CertAuthority(ctx: Context, isAutoLoad: Boolean = true) {
 
 	fun getPemBytes(): ByteArray? {
 		if (!_pemFile.exists())
-			_caCert?.let { writePemFile(it) }
+			_caMaterial?.caCert?.let { writePemFile(it) }
 
 		return if (_pemFile.exists()) _pemFile.readBytes() else null
 	}
@@ -209,38 +211,31 @@ class CertAuthority(ctx: Context, isAutoLoad: Boolean = true) {
 				return hit.ctx
 		}
 
-		synchronized(this) {
+		val stripeLock = _hostLocks[(cacheKey.hashCode() and Int.MAX_VALUE) % HOST_LOCK_STRIPES]
+		synchronized(stripeLock) {
 			_sslCache.get(cacheKey)?.let { hit ->
 				if (now + 3_600_000L < hit.expiresAtMs)
 					return hit.ctx
 			}
 
-			val caKey = _caKey ?: throw IllegalStateException("Root CA not initialized")
-			val caCert = _caCert ?: throw IllegalStateException("Root CA cert missing")
-			val leafPair = ensureLeafKey()
-			val leafCert = buildLeafCertificate(host, caCert, caKey, leafPair, _rng, days)
+			val material = _caMaterial ?: throw IllegalStateException("Root CA not initialized")
+			val leafCert = buildLeafCertificate(host, material.caCert, material.caKey, material.leafPair, _rng, days)
 
 			val ks = KeyStore.getInstance("PKCS12")
 			ks.load(null, _memKsPwd)
-			ks.setKeyEntry("leaf", leafPair.private, _memKsPwd, arrayOf(leafCert, caCert))
+			ks.setKeyEntry("leaf", material.leafPair.private, _memKsPwd, arrayOf(leafCert, material.caCert))
 
 			val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
 			kmf.init(ks, _memKsPwd)
 
 			val sslCtx = SSLContext.getInstance("TLS")
 			sslCtx.init(kmf.keyManagers, null, _rng)
-			_sslCache.put(cacheKey, CachedLeafSsl(sslCtx, leafCert.notAfter.time))
+			// Only cache if CA was not rotated while signing this leaf certificate
+			if (_caMaterial === material)
+				_sslCache.put(cacheKey, CachedLeafSsl(sslCtx, leafCert.notAfter.time))
 
 			return sslCtx
 		}
-	}
-
-	private fun ensureLeafKey(): KeyPair {
-		_leafKeyPair?.let { return it }
-		val generated = generateRsaPair(_rng)
-		_leafKeyPair = generated
-
-		return generated
 	}
 
 	private fun readPemCertificateFile(): X509Certificate? {
@@ -251,6 +246,8 @@ class CertAuthority(ctx: Context, isAutoLoad: Boolean = true) {
 			_pemFile.inputStream().use { inp ->
 				CertificateFactory.getInstance("X.509").generateCertificate(inp) as? X509Certificate
 			}
+		}.onFailure { err ->
+			AppLog.w(TAG, "Failed to parse cached Root CA PEM", err)
 		}.getOrNull()
 	}
 
@@ -275,6 +272,8 @@ class CertAuthority(ctx: Context, isAutoLoad: Boolean = true) {
 					return true
 			}
 			false
+		}.onFailure { err ->
+			AppLog.w(TAG, "Failed to query AndroidCAStore", err)
 		}.getOrDefault(false)
 	}
 
@@ -293,8 +292,15 @@ class CertAuthority(ctx: Context, isAutoLoad: Boolean = true) {
 	}
 
 	companion object {
+		private const val TAG = "CertAuthority"
 		private const val ANDROID_KEYSTORE = "AndroidKeyStore"
 		private const val KEYSTORE_ALIAS = "trueblock_root_ca_key"
+		private const val HOST_LOCK_STRIPES = 32
+		private const val PASSWORD_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+		internal fun generateRandomPassword(rng: SecureRandom, length: Int = 24): CharArray {
+			return CharArray(length) { PASSWORD_ALPHABET[rng.nextInt(PASSWORD_ALPHABET.length)] }
+		}
 
 		fun generateRsaPair(rng: SecureRandom = SecureRandom()): KeyPair {
 			val kpg = KeyPairGenerator.getInstance("RSA")

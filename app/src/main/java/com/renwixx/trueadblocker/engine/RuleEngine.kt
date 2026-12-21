@@ -8,6 +8,7 @@ import com.renwixx.trueadblocker.data.CustomRule
 import com.renwixx.trueadblocker.data.MODE_EXACT
 import com.renwixx.trueadblocker.data.MODE_REGEX
 import com.renwixx.trueadblocker.data.MODE_WILDCARD
+import com.renwixx.trueadblocker.net.SharedHttp
 import com.renwixx.trueadblocker.data.sanitizeBlocklistId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -140,7 +141,7 @@ data class EngineStats(
 class RuleEngine(
 	private val _ctx: Context,
 	private val _db: AppDatabase,
-	private val _http: OkHttpClient = OkHttpClient.Builder()
+	private val _http: OkHttpClient = SharedHttp.newBuilder()
 		.connectTimeout(20, TimeUnit.SECONDS)
 		.readTimeout(45, TimeUnit.SECONDS)
 		.followRedirects(true)
@@ -203,49 +204,21 @@ class RuleEngine(
 		val ls = _listSnap
 		val cap = maxGeneric.coerceIn(0, MAX_GENERIC_COSMETICS)
 
-		fun matchesDomainSet(domains: Set<String>): Boolean {
-			if (host.isEmpty() || domains.isEmpty())
-				return false
-			if (domains.contains(host))
-				return true
-			var dot = host.indexOf('.')
-			while (dot >= 0 && dot + 1 < host.length) {
-				if (domains.contains(host.substring(dot + 1)))
-					return true
-				dot = host.indexOf('.', dot + 1)
-			}
-			return false
-		}
-
-		val isDisabled = matchesDomainSet(disabledDomains)
-		val isGenericDisabled = matchesDomainSet(genericDisabledDomains)
+		val isDisabled = matchesHostOrParent(host, disabledDomains)
+		val isGenericDisabled = matchesHostOrParent(host, genericDisabledDomains)
 
 		val excluded = HashSet<String>()
 		userSelectorExceptions["*"]?.let { excluded.addAll(it) }
-		if (host.isNotEmpty()) {
-			ls.domainCosmeticExceptions[host]?.let { excluded.addAll(it) }
-			userSelectorExceptions[host]?.let { excluded.addAll(it) }
-			var dot = host.indexOf('.')
-			while (dot >= 0 && dot + 1 < host.length) {
-				val parent = host.substring(dot + 1)
-				ls.domainCosmeticExceptions[parent]?.let { excluded.addAll(it) }
-				userSelectorExceptions[parent]?.let { excluded.addAll(it) }
-				dot = host.indexOf('.', dot + 1)
-			}
+		forEachHostAndParent(host) { zone ->
+			ls.domainCosmeticExceptions[zone]?.let { excluded.addAll(it) }
+			userSelectorExceptions[zone]?.let { excluded.addAll(it) }
 		}
 
 		val allListDomain = LinkedHashSet<String>(16)
 		val customDomain = LinkedHashSet<String>(8)
-		if (host.isNotEmpty()) {
-			ls.domainCosmeticMap[host]?.let { allListDomain.addAll(it) }
-			userDomainSelectors[host]?.let { customDomain.addAll(it) }
-			var dot = host.indexOf('.')
-			while (dot >= 0 && dot + 1 < host.length) {
-				val parent = host.substring(dot + 1)
-				ls.domainCosmeticMap[parent]?.let { allListDomain.addAll(it) }
-				userDomainSelectors[parent]?.let { customDomain.addAll(it) }
-				dot = host.indexOf('.', dot + 1)
-			}
+		forEachHostAndParent(host) { zone ->
+			ls.domainCosmeticMap[zone]?.let { allListDomain.addAll(it) }
+			userDomainSelectors[zone]?.let { customDomain.addAll(it) }
 		}
 
 		if (isDisabled) {
@@ -405,18 +378,12 @@ class RuleEngine(
 			return null
 		var bestZone: String? = null
 		var bestRule: CustomRule? = null
-		fun consider(candidateHost: String) {
-			val r = zones[candidateHost] ?: return
+		forEachHostAndParent(host) { candidateHost ->
+			val r = zones[candidateHost] ?: return@forEachHostAndParent
 			if (bestRule == null || r.createdAt > bestRule!!.createdAt || (r.createdAt == bestRule!!.createdAt && r.id > bestRule!!.id)) {
 				bestZone = candidateHost
 				bestRule = r
 			}
-		}
-		consider(host)
-		var dot = host.indexOf('.')
-		while (dot >= 0 && dot + 1 < host.length) {
-			consider(host.substring(dot + 1))
-			dot = host.indexOf('.', dot + 1)
 		}
 		return if (bestZone != null && bestRule != null) bestZone!! to bestRule!! else null
 	}
@@ -1579,8 +1546,47 @@ class RuleEngine(
 			return s
 		}
 
+		private val MULTI_LEVEL_TLDS = setOf(
+			"co.uk", "org.uk", "ac.uk", "gov.uk",
+			"com.ua", "org.ua", "net.ua", "in.ua", "kiev.ua",
+			"com.au", "net.au", "org.au",
+			"com.br", "net.br", "org.br",
+			"co.jp", "ne.jp", "or.jp", "ac.jp",
+			"co.kr", "or.kr",
+			"com.cn", "net.cn", "org.cn",
+			"com.tr", "gen.tr", "org.tr",
+			"co.il", "co.in", "co.nz", "co.za",
+			"com.mx", "com.ar", "com.pl", "com.sg", "com.hk", "com.tw",
+		)
+
+		inline fun forEachHostAndParent(normHost: String, block: (String) -> Unit) {
+			if (normHost.isEmpty())
+				return
+			block(normHost)
+			var dot = normHost.indexOf('.')
+			while (dot >= 0 && dot + 1 < normHost.length) {
+				block(normHost.substring(dot + 1))
+				dot = normHost.indexOf('.', dot + 1)
+			}
+		}
+
+		fun matchesHostOrParent(rawHost: String, domains: Set<String>): Boolean {
+			if (domains.isEmpty())
+				return false
+			val host = rawHost.trim().lowercase().trimEnd('.')
+			if (host.isEmpty())
+				return false
+			forEachHostAndParent(host) { zone ->
+				if (domains.contains(zone))
+					return true
+			}
+			return false
+		}
+
 		fun extractRegistrableDomain(rawHost: String): String {
 			val host = normalizeHost(rawHost)
+			if (host.isEmpty() || host.contains(':') || host.all { it.isDigit() || it == '.' })
+				return host
 			val dots = ArrayList<Int>(4)
 			for (i in host.indices) {
 				if (host[i] == '.')
@@ -1589,15 +1595,18 @@ class RuleEngine(
 			if (dots.size <= 1)
 				return host
 
+			val lastTwo = host.substring(dots[dots.size - 2] + 1)
 			val lastLabel = host.substring(dots.last() + 1)
 			val prevLabel = host.substring(dots[dots.size - 2] + 1, dots.last())
-			val isMultipartTld = lastLabel.length == 2 && prevLabel.length in 2..3 &&
-				(prevLabel == "co" || prevLabel == "com" || prevLabel == "org" || prevLabel == "net" || prevLabel == "gov" || prevLabel == "edu" || prevLabel == "ac")
+			val isMultipartTld = MULTI_LEVEL_TLDS.contains(lastTwo) || (
+				lastLabel.length == 2 && prevLabel.length in 2..3 &&
+					(prevLabel == "co" || prevLabel == "com" || prevLabel == "org" || prevLabel == "net" || prevLabel == "gov" || prevLabel == "edu" || prevLabel == "ac")
+				)
 
 			if (isMultipartTld && dots.size >= 3)
 				return host.substring(dots[dots.size - 3] + 1)
 
-			return host.substring(dots[dots.size - 2] + 1)
+			return lastTwo
 		}
 
 		fun classifyRequestTypeMask(
@@ -1780,32 +1789,19 @@ class RuleEngine(
 		private fun matchesZoneSet(host: String, zones: Set<String>): String? {
 			if (zones.isEmpty())
 				return null
-			if (zones.contains(host))
-				return host
-
-			var dot = host.indexOf('.')
-			while (dot >= 0 && dot + 1 < host.length) {
-				val parent = host.substring(dot + 1)
-				if (zones.contains(parent))
-					return parent
-				dot = host.indexOf('.', dot + 1)
+			forEachHostAndParent(host) { zone ->
+				if (zones.contains(zone))
+					return zone
 			}
-
 			return null
 		}
 
 		private fun matchesZoneMap(host: String, zones: Map<String, String>): Pair<String, String>? {
 			if (zones.isEmpty())
 				return null
-			zones[host]?.let { return host to it }
-
-			var dot = host.indexOf('.')
-			while (dot >= 0 && dot + 1 < host.length) {
-				val parent = host.substring(dot + 1)
-				zones[parent]?.let { return parent to it }
-				dot = host.indexOf('.', dot + 1)
+			forEachHostAndParent(host) { zone ->
+				zones[zone]?.let { return zone to it }
 			}
-
 			return null
 		}
 
@@ -2070,12 +2066,7 @@ class RuleEngine(
 		}
 
 		private fun addSelfAndParents(host: String, dst: MutableSet<String>) {
-			dst.add(host)
-			var dot = host.indexOf('.')
-			while (dot >= 0 && dot + 1 < host.length) {
-				dst.add(host.substring(dot + 1))
-				dot = host.indexOf('.', dot + 1)
-			}
+			forEachHostAndParent(host) { dst.add(it) }
 		}
 
 		internal fun compileChunkedHideCss(selectors: List<String>, chunkSize: Int): String {
