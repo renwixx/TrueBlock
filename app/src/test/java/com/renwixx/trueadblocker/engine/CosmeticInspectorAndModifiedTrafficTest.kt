@@ -662,4 +662,21 @@ class CosmeticInspectorAndModifiedTrafficTest {
 		assertEquals(listOf("utm_source"), apiRec!!.removedParams)
 		assertTrue(apiRec.originalHtml.contains("<shreddit-ad-post>"))
 	}
+
+	@Test
+	fun inspectorApplyModeJsUnlocksDocumentScrollInAllModes() {
+		for (mode in 0..3) {
+			val js = com.renwixx.trueadblocker.ui.buildApplyModeJs(
+				mode = mode,
+				activeSelectors = listOf(".ad-modal"),
+				customCss = "",
+				focusedSelector = null,
+				pickerSelector = "",
+				isPickerHidePreview = false,
+			)
+			assertTrue(js.contains("tb-scroll-unlock"))
+			assertTrue(js.contains("overflow-y:auto!important"))
+			assertTrue(js.contains("touch-action:pan-x pan-y!important"))
+		}
+	}
 }

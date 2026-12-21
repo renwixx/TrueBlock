@@ -3,6 +3,8 @@ package com.renwixx.trueadblocker.ui
 import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
+import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -68,6 +70,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,7 +124,7 @@ private data class InspectorSelectorRow(
 	val domHit: DomSelectorHit?,
 )
 
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun HttpsModificationInspectorDialog(
 	vm: MainViewModel,
@@ -321,6 +324,15 @@ fun HttpsModificationInspectorDialog(
 		matchedRulesOnPage.any { !siteEx.contains(it) && !globalEx.contains(it) }
 	}
 
+	val latestPreviewMode by rememberUpdatedState(previewMode)
+	val latestActiveSelectors by rememberUpdatedState(activeSelectorsForPreview)
+	val latestCustomCss by rememberUpdatedState(if (plan.isDisabledForHost) "" else plan.customCss)
+	val latestFocusedSelector by rememberUpdatedState(focusedSelector)
+	val latestPickerSelector by rememberUpdatedState(pickerSelectorText)
+	val latestPickerHidePreview by rememberUpdatedState(isPickerPreviewHide)
+	val latestCandidates by rememberUpdatedState(candidateSelectorsForScan)
+	val latestUseLiveUrl by rememberUpdatedState(isUseLiveUrl)
+
 	fun loadPreviewIntoWebView(wv: WebView, useLive: Boolean) {
 		isWebLoaded = false
 		if (!useLive && hasUsableHtmlSnapshot) {
@@ -335,9 +347,16 @@ fun HttpsModificationInspectorDialog(
 		if (activeTab == 1) {
 			hasVisitedPreviewTab = true
 			webViewRef?.let { wv ->
+				wv.visibility = View.VISIBLE
 				wv.onResume()
+				wv.requestFocus()
 				wv.requestLayout()
 				wv.invalidate()
+			}
+		} else {
+			webViewRef?.let { wv ->
+				wv.visibility = View.INVISIBLE
+				wv.onPause()
 			}
 		}
 	}
@@ -392,6 +411,17 @@ fun HttpsModificationInspectorDialog(
 		}
 		delay(1200L)
 		wv.evaluateJavascript(buildPickerBootstrapJs(), null)
+		wv.evaluateJavascript(
+			buildApplyModeJs(
+				mode = latestPreviewMode,
+				activeSelectors = latestActiveSelectors,
+				customCss = latestCustomCss,
+				focusedSelector = latestFocusedSelector,
+				pickerSelector = latestPickerSelector.trim(),
+				isPickerHidePreview = latestPickerHidePreview,
+			),
+			null,
+		)
 		wv.evaluateJavascript(scanJs) { rawJson ->
 			domHits = parseDomScanResult(rawJson)
 		}
@@ -644,6 +674,11 @@ fun HttpsModificationInspectorDialog(
 
 							AndroidView(
 								modifier = Modifier.weight(1f).fillMaxWidth(),
+								update = { wv ->
+									val targetVis = if (activeTab == 1) View.VISIBLE else View.INVISIBLE
+									if (wv.visibility != targetVis)
+										wv.visibility = targetVis
+								},
 								factory = { ctx ->
 									val mainHandler = Handler(Looper.getMainLooper())
 									WebView(ctx).apply {
@@ -651,6 +686,23 @@ fun HttpsModificationInspectorDialog(
 											ViewGroup.LayoutParams.MATCH_PARENT,
 											ViewGroup.LayoutParams.MATCH_PARENT,
 										)
+										isFocusable = true
+										isFocusableInTouchMode = true
+										isVerticalScrollBarEnabled = true
+										isHorizontalScrollBarEnabled = false
+										overScrollMode = View.OVER_SCROLL_ALWAYS
+										// Prevent Compose ancestor containers from stealing vertical drag gestures from WebView
+										setOnTouchListener { v, event ->
+											when (event.actionMasked) {
+												MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+													v.parent?.requestDisallowInterceptTouchEvent(true)
+												}
+												MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+													v.parent?.requestDisallowInterceptTouchEvent(false)
+												}
+											}
+											false
+										}
 										settings.javaScriptEnabled = true
 										settings.allowFileAccess = false
 										settings.allowContentAccess = false
@@ -737,23 +789,23 @@ fun HttpsModificationInspectorDialog(
 													return true
 												val reqHost = request?.url?.host?.lowercase().orEmpty()
 												val isSameSite = reqHost.isNotEmpty() && (reqHost == host || reqHost.endsWith(".$ruleDomain"))
-												return !(isSameSite && (request?.isRedirect == true || isUseLiveUrl))
+												return !(isSameSite && (request?.isRedirect == true || latestUseLiveUrl))
 											}
 
 											override fun onPageFinished(view: WebView?, url: String?) {
 												isWebLoaded = true
 												view?.evaluateJavascript(buildPickerBootstrapJs(), null)
-												val scanJs = buildDomScanJs(candidateSelectorsForScan)
+												val scanJs = buildDomScanJs(latestCandidates)
 												view?.evaluateJavascript(scanJs) { rawJson ->
 													domHits = parseDomScanResult(rawJson)
 												}
 												val applyJs = buildApplyModeJs(
-													mode = previewMode,
-													activeSelectors = activeSelectorsForPreview,
-													customCss = if (plan.isDisabledForHost) "" else plan.customCss,
-													focusedSelector = focusedSelector,
-													pickerSelector = pickerSelectorText.trim(),
-													isPickerHidePreview = isPickerPreviewHide,
+													mode = latestPreviewMode,
+													activeSelectors = latestActiveSelectors,
+													customCss = latestCustomCss,
+													focusedSelector = latestFocusedSelector,
+													pickerSelector = latestPickerSelector.trim(),
+													isPickerHidePreview = latestPickerHidePreview,
 												)
 												view?.evaluateJavascript(applyJs, null)
 											}
@@ -1303,7 +1355,7 @@ internal fun stripMetaCspForPreview(html: String): String {
 	)
 }
 
-private fun buildApplyModeJs(
+internal fun buildApplyModeJs(
 	mode: Int,
 	activeSelectors: List<String>,
 	customCss: String,
@@ -1321,6 +1373,32 @@ private fun buildApplyModeJs(
 	return """
 		(function(){
 			window.__tbPickMode = $isPickMode;
+			// Unlock scroll-lock traps left by hidden modals/cookie-walls or truncated SSR snapshots
+			try {
+				var unlockStyle = document.getElementById('tb-scroll-unlock');
+				if (!unlockStyle) {
+					unlockStyle = document.createElement('style');
+					unlockStyle.id = 'tb-scroll-unlock';
+					unlockStyle.textContent = 'html,body{overflow-y:auto!important;overscroll-behavior-y:auto!important;touch-action:pan-x pan-y!important;}';
+					(document.head || document.documentElement).appendChild(unlockStyle);
+				}
+				var roots = [document.documentElement, document.body];
+				for (var r = 0; r < roots.length; r++) {
+					var elRoot = roots[r];
+					if (!elRoot) continue;
+					var cs = window.getComputedStyle(elRoot);
+					if (cs && (cs.overflowY === 'hidden' || cs.overflow === 'hidden' || cs.overflowY === 'clip')) {
+						elRoot.style.setProperty('overflow-y', 'auto', 'important');
+						elRoot.style.setProperty('overflow', 'visible auto', 'important');
+					}
+					if (elRoot === document.body && cs && cs.position === 'fixed') {
+						elRoot.style.setProperty('position', 'static', 'important');
+					}
+					if (cs && cs.touchAction === 'none') {
+						elRoot.style.setProperty('touch-action', 'pan-x pan-y', 'important');
+					}
+				}
+			} catch(e) {}
 			var s = document.getElementById('tb-preview-style');
 			if (!s) {
 				s = document.createElement('style');
@@ -1522,8 +1600,28 @@ private fun buildPickerBootstrapJs(): String {
 				}
 			};
 
+			var __tbTouchX = 0, __tbTouchY = 0, __tbDragged = false;
+			document.addEventListener('touchstart', function(e) {
+				if (e.touches && e.touches.length > 0) {
+					__tbTouchX = e.touches[0].clientX;
+					__tbTouchY = e.touches[0].clientY;
+					__tbDragged = false;
+				}
+			}, { capture: true, passive: true });
+			document.addEventListener('touchmove', function(e) {
+				if (e.touches && e.touches.length > 0) {
+					var dx = Math.abs(e.touches[0].clientX - __tbTouchX);
+					var dy = Math.abs(e.touches[0].clientY - __tbTouchY);
+					if (dx > 12 || dy > 12) __tbDragged = true;
+				}
+			}, { capture: true, passive: true });
+
 			document.addEventListener('click', function(e) {
 				if (!window.__tbPickMode) return;
+				if (__tbDragged) {
+					__tbDragged = false;
+					return;
+				}
 				e.preventDefault();
 				e.stopPropagation();
 				emitElement(e.target);
