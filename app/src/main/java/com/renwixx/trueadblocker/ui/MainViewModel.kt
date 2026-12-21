@@ -2,14 +2,7 @@ package com.renwixx.trueadblocker.ui
 
 import android.app.Application
 import android.content.Context
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.Pager
@@ -70,11 +63,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStream
 import java.security.MessageDigest
-import java.util.Collections
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 
 const val ACTIVITY_MODE_GROUPED = 0
@@ -100,44 +90,6 @@ data class RuleFilter(
 	val query: String = "",
 )
 
-const val ANALYTICS_PERIOD_ALL = 0
-const val ANALYTICS_PERIOD_24H = 24
-const val ANALYTICS_PERIOD_72H = 72
-const val ANALYTICS_PERIOD_7D = 168
-const val ANALYTICS_PERIOD_30D = 720
-
-const val ANALYTICS_SORT_BLOCKED = 0
-const val ANALYTICS_SORT_RATE = 1
-const val ANALYTICS_SORT_TOTAL = 2
-const val ANALYTICS_SORT_ALLOWED = 3
-
-data class AnalyticsFilterState(
-	val periodHours: Int = ANALYTICS_PERIOD_ALL,
-	val appPkg: String = "",
-	val domainStatusFilter: Int = 1,
-	val appSortMode: Int = ANALYTICS_SORT_BLOCKED,
-	val excludedApps: Set<String> = emptySet(),
-	val selectedHourEpoch: Long? = null,
-	val selectedDayEpoch: Long? = null,
-)
-
-data class AnalyticsScopeSummary(
-	val totalRequests: Long = 0L,
-	val totalBlocked: Long = 0L,
-	val totalAllowed: Long = 0L,
-	val globalTotalRequests: Long = 0L,
-	val globalTotalBlocked: Long = 0L,
-	val excludedRequests: Long = 0L,
-	val excludedBlocked: Long = 0L,
-)
-
-data class InstalledAppItem(
-	val packageName: String,
-	val label: String,
-	val isSystem: Boolean,
-)
-
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(
 	application: Application,
@@ -147,7 +99,8 @@ class MainViewModel(
 
 	private val _app: Application = application
 	private val _db = _container.db
-	private val _labelSp = _app.getSharedPreferences("trueblock_pkg_labels", Context.MODE_PRIVATE)
+	private val _appMeta = AppMetadataStore(_app, viewModelScope)
+	private val _analytics = AnalyticsAggregator(_db.trafficDao())
 	val prefs = _container.prefs
 	val engine = _container.engine
 	val ca = _container.ca
@@ -196,14 +149,10 @@ class MainViewModel(
 	private val _ruleFilter = MutableStateFlow(RuleFilter())
 	val ruleFilter: StateFlow<RuleFilter> = _ruleFilter.asStateFlow()
 
-	private val _installedApps = MutableStateFlow<List<InstalledAppItem>>(emptyList())
-	val installedApps: StateFlow<List<InstalledAppItem>> = _installedApps.asStateFlow()
-
-	private val _installedPkgSet = MutableStateFlow<Set<String>>(emptySet())
-	val installedPkgSet: StateFlow<Set<String>> = _installedPkgSet.asStateFlow()
-
-	private val _isAppsLoading = MutableStateFlow(false)
-	val isAppsLoading: StateFlow<Boolean> = _isAppsLoading.asStateFlow()
+	val installedApps: StateFlow<List<InstalledAppItem>> = _appMeta.installedApps
+	val installedPkgSet: StateFlow<Set<String>> = _appMeta.installedPkgSet
+	val isAppsLoading: StateFlow<Boolean> = _appMeta.isAppsLoading
+	val labelRevision: StateFlow<Int> = _appMeta.labelRevision
 
 	private val _hourlyBuckets = MutableStateFlow<List<HourlyBucket>>(emptyList())
 	val hourlyBuckets: StateFlow<List<HourlyBucket>> = _hourlyBuckets.asStateFlow()
@@ -257,14 +206,6 @@ class MainViewModel(
 	private val _toastChannel = Channel<String>(Channel.BUFFERED)
 	val toastEvents: Flow<String> = _toastChannel.receiveAsFlow()
 
-	private val _labelRevision = MutableStateFlow(0)
-	val labelRevision: StateFlow<Int> = _labelRevision.asStateFlow()
-
-	private val _iconCache = LruCache<String, ImageBitmap>(400)
-	private val _iconCacheDir = File(_app.cacheDir, "app_icons")
-	private val _fastLabels = ConcurrentHashMap<String, String>(128)
-	private val _pendingLookups: MutableSet<String> = Collections.synchronizedSet(HashSet())
-
 	private val _syncQueue = ConcurrentLinkedQueue<suspend () -> Unit>()
 	private var _syncWorkerJob: Job? = null
 	private var _analyticsJob: Job? = null
@@ -277,16 +218,7 @@ class MainViewModel(
 	)
 
 	init {
-		viewModelScope.launch(Dispatchers.IO) {
-			_iconCacheDir.mkdirs()
-			var loadedAny = false
-			for ((k, v) in _labelSp.all) {
-				if (v is String && _fastLabels.putIfAbsent(k, v) == null)
-					loadedAny = true
-			}
-			if (loadedAny)
-				_labelRevision.value = _labelRevision.value + 1
-		}
+		_appMeta.warmLabelCacheAsync()
 		loadInstalledAppsIfNeeded()
 		if (prefs.state.value.isAutoCheckUpdates && AppUpdater.state.value is UpdateUiState.Idle)
 			checkForUpdates(isSilent = true)
@@ -501,220 +433,19 @@ class MainViewModel(
 	fun refreshAnalytics() {
 		_analyticsJob?.cancel()
 		_analyticsJob = viewModelScope.launch(Dispatchers.IO) {
-			val f = _analyticsFilter.value
-			val now = System.currentTimeMillis()
-			val isDailyMode = f.periodHours >= ANALYTICS_PERIOD_7D
-			val periodDays = (f.periodHours / 24).coerceAtLeast(1)
-			val sinceDay = (now / 86_400_000L) - (periodDays - 1).toLong()
-			val chartHours = if (f.periodHours == ANALYTICS_PERIOD_72H) 72L else 24L
-			val chartSince = now - chartHours * 3_600_000L
-			val periodSince = if (f.periodHours > 0) now - f.periodHours.toLong() * 3_600_000L else 0L
-			val appPkg = f.appPkg
-
-			val activeHour = if (!isDailyMode) f.selectedHourEpoch else null
-			val activeDay = if (isDailyMode) f.selectedDayEpoch else null
-			val sliceFromTs = when {
-				activeHour != null -> activeHour * 3_600_000L
-				activeDay != null -> activeDay * 86_400_000L
-				else -> 0L
-			}
-			val sliceToTs = when {
-				activeHour != null -> (activeHour + 1L) * 3_600_000L
-				activeDay != null -> (activeDay + 1L) * 86_400_000L
-				else -> 0L
-			}
-			val isSliceActive = activeHour != null || activeDay != null
-
-			if (isDailyMode) {
-				_dailyBuckets.value = _db.trafficDao().getDailyActivity(sinceDay, appPkg)
-			} else {
-				_hourlyBuckets.value = if (appPkg.isEmpty()) {
-					_db.trafficDao().getHourlyActivity(chartSince)
-				} else {
-					_db.trafficDao().getHourlyActivityForApp(appPkg, chartSince)
-				}
-			}
-
-			val apps = when {
-				activeHour != null -> _db.trafficDao().getTopAppsBreakdownForHour(activeHour, sliceFromTs, sliceToTs, 60)
-				activeDay != null -> _db.trafficDao().getTopAppsBreakdownForDay(activeDay, sliceFromTs, sliceToTs, 60)
-				isDailyMode -> _db.trafficDao().getTopAppsBreakdownDailySince(sinceDay, periodSince, 60)
-				periodSince > 0L -> _db.trafficDao().getTopAppsBreakdownSince(periodSince, 60)
-				else -> _db.trafficDao().getTopAppsBreakdown(60)
-			}
-			_topAppsBreakdown.value = apps
-
-			val globalTotalReq: Long
-			val globalTotalBlocked: Long
-			var scopeReq: Long
-			var scopeBlocked: Long
-			if (activeHour != null) {
-				val g = _db.trafficDao().getHourTotals(activeHour)
-				globalTotalBlocked = g.blockedCount
-				globalTotalReq = g.blockedCount + g.allowedCount
-				if (appPkg.isEmpty()) {
-					scopeBlocked = g.blockedCount
-					scopeReq = globalTotalReq
-				} else {
-					val a = _db.trafficDao().getHourTotalsForApp(appPkg, activeHour)
-					scopeBlocked = a.blockedCount
-					scopeReq = a.blockedCount + a.allowedCount
-				}
-			} else if (activeDay != null) {
-				val g = _db.trafficDao().getDayTotals(activeDay, "")
-				globalTotalBlocked = g.blockedCount
-				globalTotalReq = g.blockedCount + g.allowedCount
-				if (appPkg.isEmpty()) {
-					scopeBlocked = g.blockedCount
-					scopeReq = globalTotalReq
-				} else {
-					val a = _db.trafficDao().getDayTotals(activeDay, appPkg)
-					scopeBlocked = a.blockedCount
-					scopeReq = a.blockedCount + a.allowedCount
-				}
-			} else if (isDailyMode) {
-				val g = _db.trafficDao().getDailyPeriodTotals(sinceDay, "")
-				globalTotalBlocked = g.blockedCount
-				globalTotalReq = g.blockedCount + g.allowedCount
-				if (appPkg.isEmpty()) {
-					scopeBlocked = g.blockedCount
-					scopeReq = globalTotalReq
-				} else {
-					val a = _db.trafficDao().getDailyPeriodTotals(sinceDay, appPkg)
-					scopeBlocked = a.blockedCount
-					scopeReq = a.blockedCount + a.allowedCount
-				}
-			} else if (periodSince > 0L) {
-				val g = _db.trafficDao().getPeriodTotals(periodSince)
-				globalTotalBlocked = g.blockedCount
-				globalTotalReq = g.blockedCount + g.allowedCount
-				if (appPkg.isEmpty()) {
-					scopeBlocked = g.blockedCount
-					scopeReq = globalTotalReq
-				} else {
-					val a = _db.trafficDao().getPeriodTotalsForApp(appPkg, periodSince)
-					scopeBlocked = a.blockedCount
-					scopeReq = a.blockedCount + a.allowedCount
-				}
-			} else {
-				globalTotalReq = totalRequests.value
-				globalTotalBlocked = totalBlocked.value
-				if (appPkg.isEmpty()) {
-					scopeReq = globalTotalReq
-					scopeBlocked = globalTotalBlocked
-				} else {
-					val st = _db.trafficDao().getAppStat(appPkg)
-					scopeReq = st?.totalHits ?: 0L
-					scopeBlocked = st?.blockedHits ?: 0L
-				}
-			}
-
-			var exclReq = 0L
-			var exclBlocked = 0L
-			if (appPkg.isEmpty() && f.excludedApps.isNotEmpty()) {
-				val byPkg = apps.associateBy { it.appPkg }
-				for (exPkg in f.excludedApps) {
-					val row = byPkg[exPkg]
-					if (row != null) {
-						exclReq += row.totalHits
-						exclBlocked += row.blockedHits
-					} else if (activeHour != null) {
-						val p = _db.trafficDao().getHourTotalsForApp(exPkg, activeHour)
-						exclReq += p.blockedCount + p.allowedCount
-						exclBlocked += p.blockedCount
-					} else if (activeDay != null) {
-						val p = _db.trafficDao().getDayTotals(activeDay, exPkg)
-						exclReq += p.blockedCount + p.allowedCount
-						exclBlocked += p.blockedCount
-					} else if (isDailyMode) {
-						val p = _db.trafficDao().getDailyPeriodTotals(sinceDay, exPkg)
-						exclReq += p.blockedCount + p.allowedCount
-						exclBlocked += p.blockedCount
-					} else if (periodSince > 0L) {
-						val p = _db.trafficDao().getPeriodTotalsForApp(exPkg, periodSince)
-						exclReq += p.blockedCount + p.allowedCount
-						exclBlocked += p.blockedCount
-					} else {
-						val st = _db.trafficDao().getAppStat(exPkg)
-						if (st != null) {
-							exclReq += st.totalHits
-							exclBlocked += st.blockedHits
-						}
-					}
-				}
-				scopeReq = (scopeReq - exclReq).coerceAtLeast(0L)
-				scopeBlocked = (scopeBlocked - exclBlocked).coerceAtLeast(0L)
-			}
-
-			_analyticsScopeSummary.value = AnalyticsScopeSummary(
-				totalRequests = scopeReq,
-				totalBlocked = scopeBlocked,
-				totalAllowed = (scopeReq - scopeBlocked).coerceAtLeast(0L),
-				globalTotalRequests = globalTotalReq,
-				globalTotalBlocked = globalTotalBlocked,
-				excludedRequests = exclReq,
-				excludedBlocked = exclBlocked,
+			val snap = _analytics.compute(
+				filter = _analyticsFilter.value,
+				globalAllTimeRequests = totalRequests.value,
+				globalAllTimeBlocked = totalBlocked.value,
 			)
-
-			val rawDomains = if (isSliceActive) {
-				_db.trafficDao().getTopDomainsInRange(
-					appPkg = appPkg,
-					fromTs = sliceFromTs,
-					toTs = sliceToTs,
-					statusFilter = f.domainStatusFilter,
-					limit = 35,
-				)
-			} else {
-				_db.trafficDao().getTopDomainsBreakdown(
-					appPkg = appPkg,
-					sinceTs = periodSince,
-					statusFilter = f.domainStatusFilter,
-					limit = 35,
-				)
-			}
-			_topDomainsBreakdown.value = if (appPkg.isEmpty() && f.excludedApps.isNotEmpty()) {
-				rawDomains.filterNot { f.excludedApps.contains(it.lastApp) }.take(20)
-			} else {
-				rawDomains.take(20)
-			}
-
-			val rawSources = if (isSliceActive) {
-				_db.trafficDao().getTopRuleSourcesInRange(
-					appPkg = appPkg,
-					fromTs = sliceFromTs,
-					toTs = sliceToTs,
-					limit = 100,
-				)
-			} else {
-				_db.trafficDao().getTopRuleSourcesRaw(
-					appPkg = appPkg,
-					sinceTs = periodSince,
-					limit = 100,
-				)
-			}
-			val grouped = LinkedHashMap<String, Pair<Long, Int>>()
-			for (row in rawSources) {
-				val cleanName = normalizeRuleSourceLabel(row.ruleSource)
-				val prev = grouped[cleanName]
-				if (prev == null)
-					grouped[cleanName] = row.blockedHits to row.uniqueTargets
-				else
-					grouped[cleanName] = (prev.first + row.blockedHits) to (prev.second + row.uniqueTargets)
-			}
-			_topRuleSources.value = grouped.entries
-				.map { (name, pair) -> RuleSourceStatRow(name, pair.first, pair.second) }
-				.sortedByDescending { it.blockedHits }
-				.take(12)
-		}
-	}
-
-	private fun normalizeRuleSourceLabel(raw: String): String {
-		val head = raw.substringBefore(" • ").trim()
-		return when {
-			head.startsWith("Custom Rule", ignoreCase = true) || head.startsWith("custom:", ignoreCase = true) -> "Custom Rule"
-			head.startsWith("Per-App Firewall", ignoreCase = true) -> "Per-App Firewall"
-			head.contains(':') -> head.substringBefore(':').trim().ifEmpty { head }
-			else -> head.ifEmpty { "Blocklist" }
+			if (snap.isDailyMode)
+				_dailyBuckets.value = snap.dailyBuckets.orEmpty()
+			else
+				_hourlyBuckets.value = snap.hourlyBuckets.orEmpty()
+			_topAppsBreakdown.value = snap.topApps
+			_analyticsScopeSummary.value = snap.summary
+			_topDomainsBreakdown.value = snap.topDomains
+			_topRuleSources.value = snap.topRuleSources
 		}
 	}
 
@@ -991,43 +722,12 @@ class MainViewModel(
 		}
 	}
 
-	fun appLabelFast(pkg: String): String {
-		if (pkg.isEmpty() || pkg == "System DNS")
-			return pkg
-		_fastLabels[pkg]?.let { return it }
+	fun appLabelFast(pkg: String): String = _appMeta.appLabelFast(pkg)
 
-		if (_pendingLookups.add(pkg)) {
-			viewModelScope.launch(Dispatchers.IO) {
-				val pm = _app.packageManager
-				val label = runCatching {
-					val ai = pm.getApplicationInfo(pkg, 0)
-					pm.getApplicationLabel(ai).toString()
-				}.getOrDefault(pkg)
-				val formatted = if (label == pkg) pkg else "$label ($pkg)"
-				_fastLabels[pkg] = formatted
-				_labelSp.edit().putString(pkg, formatted).apply()
-				_pendingLookups.remove(pkg)
-				_labelRevision.value = _labelRevision.value + 1
-			}
-		}
-
-		return pkg
-	}
-
-	fun appNameOnlyFast(pkg: String): String {
-		if (pkg.isEmpty() || pkg == "System DNS")
-			return pkg
-		val full = appLabelFast(pkg)
-		val suffix = " ($pkg)"
-		return if (full.endsWith(suffix) && full.length > suffix.length) {
-			full.substring(0, full.length - suffix.length)
-		} else {
-			full
-		}
-	}
+	fun appNameOnlyFast(pkg: String): String = _appMeta.appNameOnlyFast(pkg)
 
 	suspend fun getAppsForTarget(target: String, fallbackApp: String): List<String> {
-		val fromRaw = kotlinx.coroutines.withContext(Dispatchers.IO) {
+		val fromRaw = withContext(Dispatchers.IO) {
 			_db.trafficDao().getAppsForTarget(target, 30)
 		}
 		val merged = LinkedHashSet<String>(fromRaw.size + 1)
@@ -1041,94 +741,11 @@ class MainViewModel(
 		return if (realApps.isNotEmpty()) realApps else merged.toList()
 	}
 
-	fun loadInstalledAppsIfNeeded() {
-		if (_installedApps.value.isNotEmpty() || _isAppsLoading.value)
-			return
+	fun loadInstalledAppsIfNeeded() = _appMeta.loadInstalledAppsIfNeeded()
 
-		_isAppsLoading.value = true
-		viewModelScope.launch(Dispatchers.IO) {
-			val pm = _app.packageManager
-			val pkgs = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-			val ownPkg = _app.packageName
-			val list = ArrayList<InstalledAppItem>(pkgs.size)
-			val pkgSet = HashSet<String>(pkgs.size)
-			val spEditor = _labelSp.edit()
+	fun getCachedAppIcon(packageName: String): ImageBitmap? = _appMeta.getCachedAppIcon(packageName)
 
-			for (ai in pkgs) {
-				if (ai.packageName == ownPkg)
-					continue
-				pkgSet.add(ai.packageName)
-				val label = runCatching { pm.getApplicationLabel(ai).toString() }.getOrDefault(ai.packageName)
-				val formatted = if (label == ai.packageName) label else "$label (${ai.packageName})"
-				_fastLabels[ai.packageName] = formatted
-				spEditor.putString(ai.packageName, formatted)
-				val isSys = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
-					(ai.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
-				list.add(
-					InstalledAppItem(
-						packageName = ai.packageName,
-						label = label,
-						isSystem = isSys,
-					)
-				)
-			}
-			spEditor.apply()
-
-			list.sortBy { it.label.lowercase() }
-			_installedPkgSet.value = pkgSet
-			_installedApps.value = list
-			_labelRevision.value = _labelRevision.value + 1
-			_isAppsLoading.value = false
-
-			for (item in list) {
-				if (!item.isSystem && _iconCache.get(item.packageName) == null)
-					loadAndCacheIconSync(item.packageName)
-			}
-		}
-	}
-
-	fun getCachedAppIcon(packageName: String): ImageBitmap? = _iconCache.get(packageName)
-
-	suspend fun getAppIcon(packageName: String): ImageBitmap? {
-		_iconCache.get(packageName)?.let { return it }
-
-		return withContext(Dispatchers.IO) {
-			loadAndCacheIconSync(packageName)
-		}
-	}
-
-	private fun loadAndCacheIconSync(packageName: String): ImageBitmap? {
-		_iconCache.get(packageName)?.let { return it }
-		if (packageName.isEmpty() || packageName == "System DNS")
-			return null
-
-		val safeName = packageName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-		val diskFile = File(_iconCacheDir, "$safeName.png")
-		if (diskFile.exists()) {
-			val decoded = runCatching { BitmapFactory.decodeFile(diskFile.absolutePath)?.asImageBitmap() }.getOrNull()
-			if (decoded != null) {
-				_iconCache.put(packageName, decoded)
-				return decoded
-			}
-		}
-
-		return runCatching {
-			val d = _app.packageManager.getApplicationIcon(packageName)
-			val w = d.intrinsicWidth.coerceIn(48, 96)
-			val h = d.intrinsicHeight.coerceIn(48, 96)
-			val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-			val canvas = Canvas(bmp)
-			d.setBounds(0, 0, w, h)
-			d.draw(canvas)
-			runCatching {
-				_iconCacheDir.mkdirs()
-				FileOutputStream(diskFile).use { fos ->
-					bmp.compress(Bitmap.CompressFormat.PNG, 90, fos)
-				}
-			}
-			bmp.asImageBitmap().also { _iconCache.put(packageName, it) }
-		}.getOrNull()
-	}
+	suspend fun getAppIcon(packageName: String): ImageBitmap? = _appMeta.getAppIcon(packageName)
 
 	fun toggleAppBypass(pkg: String) {
 		var isAdded = false
