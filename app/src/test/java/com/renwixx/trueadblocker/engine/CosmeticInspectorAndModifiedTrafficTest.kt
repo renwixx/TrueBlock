@@ -634,4 +634,68 @@ class CosmeticInspectorAndModifiedTrafficTest {
 		val pinnedRawBlocked = dao.queryPageRaw(q = "", blockFilter = 1, isRoutesOnly = 0, maxId = snapMaxId, limit = 10, offset = 0)
 		assertEquals(listOf("r1.test"), pinnedRawBlocked.map { it.target })
 	}
+
+	@Test
+	fun htmlModificationStorePreservesLargeHtmlOverEmptyParamRecordsAndPartialFragments() {
+		HtmlModificationStore.clear()
+		// Large SSR HTML (> 300 KB) must not be truncated before <body>
+		val largeHead = "<style>" + "a".repeat(300_000) + "</style>"
+		val fullHtml = "<!doctype html><html><head>$largeHead</head><body><shreddit-ad-post>Ad</shreddit-ad-post></body></html>"
+
+		HtmlModificationStore.record(
+			target = "www.reddit.com/r/OpenAI/comments/123/?tl=ru",
+			host = "www.reddit.com",
+			url = "https://www.reddit.com/r/OpenAI/comments/123/?tl=ru",
+			originalHtml = fullHtml,
+			domainSelectors = listOf("shreddit-ad-post"),
+			genericSelectors = emptyList(),
+			removedParams = emptyList(),
+			isCustomCssApplied = false,
+			ts = 1000L,
+		)
+
+		// Flood 60 empty-HTML API records with stripped tracking params — must NOT evict HTML snapshot
+		for (i in 1..60) {
+			HtmlModificationStore.record(
+				target = "www.reddit.com/svc/shreddit/events/$i",
+				host = "www.reddit.com",
+				url = "https://www.reddit.com/svc/shreddit/events/$i",
+				originalHtml = "",
+				domainSelectors = emptyList(),
+				genericSelectors = emptyList(),
+				removedParams = listOf("utm_source"),
+				isCustomCssApplied = false,
+				ts = 2000L + i,
+			)
+		}
+
+		// Record a newer partial HTML fragment (no <body>/<html>) on the same host
+		HtmlModificationStore.record(
+			target = "www.reddit.com/svc/shreddit/partial",
+			host = "www.reddit.com",
+			url = "https://www.reddit.com/svc/shreddit/partial",
+			originalHtml = "<div class='partial'>snippet</div>",
+			domainSelectors = emptyList(),
+			genericSelectors = emptyList(),
+			removedParams = emptyList(),
+			isCustomCssApplied = false,
+			ts = 5000L,
+		)
+
+		// Exact lookup still has the full >300 KB body intact
+		val exact = HtmlModificationStore.findForTargetOrHost("www.reddit.com/r/OpenAI/comments/123/?tl=ru", "www.reddit.com")
+		assertNotNull(exact)
+		assertTrue(exact!!.originalHtml.contains("<shreddit-ad-post>"))
+
+		// Host fallback prefers the full HTML document over empty records and partial fragments
+		val hostFallback = HtmlModificationStore.findForTargetOrHost("www.reddit.com/r/OpenAI/other", "www.reddit.com")
+		assertNotNull(hostFallback)
+		assertTrue(hostFallback!!.originalHtml.contains("<shreddit-ad-post>"))
+
+		// Exact lookup on a stripped-param API request preserves its removedParams AND attaches host full HTML
+		val apiRec = HtmlModificationStore.findForTargetOrHost("www.reddit.com/svc/shreddit/events/5", "www.reddit.com")
+		assertNotNull(apiRec)
+		assertEquals(listOf("utm_source"), apiRec!!.removedParams)
+		assertTrue(apiRec.originalHtml.contains("<shreddit-ad-post>"))
+	}
 }

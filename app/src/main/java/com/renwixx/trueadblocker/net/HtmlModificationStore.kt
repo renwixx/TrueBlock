@@ -25,14 +25,28 @@ data class HtmlModificationRecord(
 }
 
 object HtmlModificationStore {
-	private const val MAX_RECORDS = 20
-	private const val MAX_HTML_CHARS = 256 * 1024
+	private const val MAX_HTML_RECORDS = 48
+	private const val MAX_META_RECORDS = 120
+	private const val MAX_HTML_CHARS = 1_500_000
+	private const val MAX_TOTAL_HTML_CHARS = 12 * 1024 * 1024
 
 	private val _lock = Any()
-	private val _byTarget = object : LinkedHashMap<String, HtmlModificationRecord>(32, 0.75f, true) {
+	private var _totalHtmlChars = 0L
+
+	private val _htmlByTarget = LinkedHashMap<String, HtmlModificationRecord>(64, 0.75f, true)
+	private val _metaByTarget = object : LinkedHashMap<String, HtmlModificationRecord>(64, 0.75f, true) {
 		override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, HtmlModificationRecord>?): Boolean {
-			return size > MAX_RECORDS
+			return size > MAX_META_RECORDS
 		}
+	}
+
+	internal fun looksLikeFullHtmlDocument(html: String): Boolean {
+		if (html.isBlank())
+			return false
+		return html.contains("<body", ignoreCase = true) ||
+			html.contains("</body", ignoreCase = true) ||
+			html.contains("<html", ignoreCase = true) ||
+			html.contains("<!doctype", ignoreCase = true)
 	}
 
 	fun record(
@@ -67,28 +81,87 @@ object HtmlModificationStore {
 			isCustomCssApplied = isCustomCssApplied,
 		)
 		synchronized(_lock) {
-			_byTarget[target] = entry
+			if (boundedHtml.isNotBlank()) {
+				val prev = _htmlByTarget.remove(target)
+				if (prev != null)
+					_totalHtmlChars -= prev.originalHtml.length.toLong()
+				_htmlByTarget[target] = entry
+				_totalHtmlChars += boundedHtml.length.toLong()
+				trimHtmlCacheLocked()
+			}
+			if (removedParams.isNotEmpty() || removedParamDetails.isNotEmpty() || boundedHtml.isBlank()) {
+				_metaByTarget[target] = entry.copy(originalHtml = "")
+			}
+		}
+	}
+
+	private fun trimHtmlCacheLocked() {
+		while (_htmlByTarget.size > MAX_HTML_RECORDS || (_totalHtmlChars > MAX_TOTAL_HTML_CHARS && _htmlByTarget.size > 1)) {
+			val it = _htmlByTarget.entries.iterator()
+			if (!it.hasNext())
+				break
+			val eldest = it.next()
+			it.remove()
+			_totalHtmlChars = (_totalHtmlChars - eldest.value.originalHtml.length.toLong()).coerceAtLeast(0L)
 		}
 	}
 
 	fun findForTargetOrHost(target: String, host: String): HtmlModificationRecord? {
 		val normHost = host.trim().lowercase()
+		val targetNoQuery = target.substringBefore('?')
 		synchronized(_lock) {
-			_byTarget[target]?.let { return it }
-			if (normHost.isEmpty())
-				return null
-			var latest: HtmlModificationRecord? = null
-			for (rec in _byTarget.values) {
-				if (rec.host == normHost && (latest == null || rec.ts > latest.ts))
-					latest = rec
+			val exactHtml = _htmlByTarget[target]
+				?: _htmlByTarget.values.lastOrNull { it.target.substringBefore('?') == targetNoQuery && targetNoQuery.contains('/') }
+			val exactMeta = _metaByTarget[target]
+
+			if (exactHtml != null) {
+				return if (exactMeta != null && exactMeta.removedParams.isNotEmpty() && exactHtml.removedParams.isEmpty()) {
+					exactHtml.copy(
+						removedParams = exactMeta.removedParams,
+						removedParamDetails = exactMeta.removedParamDetails,
+					)
+				} else {
+					exactHtml
+				}
 			}
-			return latest
+
+			val hostHtml = if (normHost.isNotEmpty()) findBestHtmlForHostLocked(normHost) else null
+			if (exactMeta != null) {
+				return if (hostHtml != null) {
+					hostHtml.copy(
+						target = exactMeta.target,
+						url = exactMeta.url.ifBlank { hostHtml.url },
+						removedParams = exactMeta.removedParams,
+						removedParamDetails = exactMeta.removedParamDetails,
+					)
+				} else {
+					exactMeta
+				}
+			}
+
+			return hostHtml
 		}
+	}
+
+	private fun findBestHtmlForHostLocked(normHost: String): HtmlModificationRecord? {
+		var bestFull: HtmlModificationRecord? = null
+		var bestAny: HtmlModificationRecord? = null
+		for (rec in _htmlByTarget.values) {
+			if (rec.host != normHost || rec.originalHtml.isBlank())
+				continue
+			if (bestAny == null || rec.ts > bestAny.ts)
+				bestAny = rec
+			if (looksLikeFullHtmlDocument(rec.originalHtml) && (bestFull == null || rec.ts > bestFull.ts))
+				bestFull = rec
+		}
+		return bestFull ?: bestAny
 	}
 
 	fun clear() {
 		synchronized(_lock) {
-			_byTarget.clear()
+			_htmlByTarget.clear()
+			_metaByTarget.clear()
+			_totalHtmlChars = 0L
 		}
 	}
 

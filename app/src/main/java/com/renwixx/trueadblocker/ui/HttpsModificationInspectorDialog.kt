@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
@@ -142,7 +144,20 @@ fun HttpsModificationInspectorDialog(
 	val previewHtml = remember(record) {
 		record?.originalHtml?.let { stripMetaCspForPreview(it) }.orEmpty()
 	}
-	val hasHtmlSnapshot = previewHtml.isNotBlank()
+	val hasUsableHtmlSnapshot = remember(previewHtml) {
+		previewHtml.isNotBlank() && HtmlModificationStore.looksLikeFullHtmlDocument(previewHtml)
+	}
+	val fallbackPageUrl = remember(record, entry.target, host) {
+		val recUrl = record?.url.orEmpty().trim()
+		when {
+			recUrl.startsWith("http://", ignoreCase = true) || recUrl.startsWith("https://", ignoreCase = true) -> recUrl
+			entry.target.startsWith("http://", ignoreCase = true) || entry.target.startsWith("https://", ignoreCase = true) -> entry.target.trim()
+			entry.target.isNotBlank() -> "https://${entry.target.trim()}"
+			host.isNotBlank() -> "https://$host/"
+			else -> ""
+		}
+	}
+	val canPreviewPage = hasUsableHtmlSnapshot || fallbackPageUrl.isNotBlank()
 
 	val plan = remember(
 		host,
@@ -165,6 +180,9 @@ fun HttpsModificationInspectorDialog(
 	}
 
 	var activeTab by remember { mutableIntStateOf(0) }
+	var hasVisitedPreviewTab by remember { mutableStateOf(false) }
+	var isUseLiveUrl by remember(hasUsableHtmlSnapshot) { mutableStateOf(!hasUsableHtmlSnapshot) }
+	var previewReloadTick by remember { mutableIntStateOf(0) }
 	var previewMode by remember { mutableIntStateOf(PREVIEW_MODE_HIGHLIGHT) }
 	var focusedSelector by remember { mutableStateOf<String?>(null) }
 	var searchQuery by remember { mutableStateOf("") }
@@ -176,6 +194,8 @@ fun HttpsModificationInspectorDialog(
 	val isPickModeActive = remember { AtomicBoolean(false) }
 	val isDisposed = remember { AtomicBoolean(false) }
 	var loadedWithNetworkFilter by remember { mutableStateOf(false) }
+	var loadedWithLiveUrl by remember { mutableStateOf(!hasUsableHtmlSnapshot) }
+	var loadedTick by remember { mutableIntStateOf(0) }
 
 	// uBlock-style element picker state
 	var pickedInfo by remember { mutableStateOf<PickedElementInfo?>(null) }
@@ -301,21 +321,40 @@ fun HttpsModificationInspectorDialog(
 		matchedRulesOnPage.any { !siteEx.contains(it) && !globalEx.contains(it) }
 	}
 
-	LaunchedEffect(previewMode, webViewRef, hasHtmlSnapshot) {
+	fun loadPreviewIntoWebView(wv: WebView, useLive: Boolean) {
+		isWebLoaded = false
+		if (!useLive && hasUsableHtmlSnapshot) {
+			val baseUrl = fallbackPageUrl.ifBlank { "https://$host/" }
+			wv.loadDataWithBaseURL(baseUrl, previewHtml, "text/html", "utf-8", baseUrl)
+		} else if (fallbackPageUrl.isNotBlank()) {
+			wv.loadUrl(fallbackPageUrl)
+		}
+	}
+
+	LaunchedEffect(activeTab, webViewRef) {
+		if (activeTab == 1) {
+			hasVisitedPreviewTab = true
+			webViewRef?.let { wv ->
+				wv.onResume()
+				wv.requestLayout()
+				wv.invalidate()
+			}
+		}
+	}
+
+	LaunchedEffect(previewMode, webViewRef, canPreviewPage, isUseLiveUrl, previewReloadTick) {
 		val wantNetFilter = previewMode == PREVIEW_MODE_AFTER
 		isNetworkFilterOn.set(wantNetFilter)
 		isPickModeActive.set(previewMode == PREVIEW_MODE_PICK)
 		val wv = webViewRef ?: return@LaunchedEffect
-		if (hasHtmlSnapshot && wantNetFilter != loadedWithNetworkFilter) {
+		val needReload = wantNetFilter != loadedWithNetworkFilter ||
+			isUseLiveUrl != loadedWithLiveUrl ||
+			previewReloadTick != loadedTick
+		if (canPreviewPage && needReload) {
 			loadedWithNetworkFilter = wantNetFilter
-			isWebLoaded = false
-			wv.loadDataWithBaseURL(
-				record!!.url,
-				previewHtml,
-				"text/html",
-				"utf-8",
-				null,
-			)
+			loadedWithLiveUrl = isUseLiveUrl
+			loadedTick = previewReloadTick
+			loadPreviewIntoWebView(wv, isUseLiveUrl)
 		}
 	}
 
@@ -352,6 +391,7 @@ fun HttpsModificationInspectorDialog(
 			domHits = parseDomScanResult(rawJson)
 		}
 		delay(1200L)
+		wv.evaluateJavascript(buildPickerBootstrapJs(), null)
 		wv.evaluateJavascript(scanJs) { rawJson ->
 			domHits = parseDomScanResult(rawJson)
 		}
@@ -430,17 +470,18 @@ fun HttpsModificationInspectorDialog(
 					)
 					Tab(
 						selected = activeTab == 1,
-						onClick = { activeTab = 1 },
+						onClick = {
+							hasVisitedPreviewTab = true
+							activeTab = 1
+						},
 						text = { Text(m.inspectorTabPreview, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
 					)
 				}
 
 				Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-					if (hasHtmlSnapshot) {
+					if (canPreviewPage && hasVisitedPreviewTab) {
 						Column(
-							modifier = Modifier
-								.fillMaxSize()
-								.then(if (activeTab == 1) Modifier else Modifier.height(0.dp)),
+							modifier = Modifier.fillMaxSize(),
 						) {
 							Row(
 								horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -500,6 +541,22 @@ fun HttpsModificationInspectorDialog(
 										selectedLabelColor = accent,
 									),
 								)
+								if (fallbackPageUrl.isNotBlank()) {
+									IconButton(
+										onClick = {
+											isUseLiveUrl = true
+											previewReloadTick++
+										},
+										modifier = Modifier.size(32.dp),
+									) {
+										Icon(
+											imageVector = Icons.Default.Refresh,
+											contentDescription = null,
+											tint = if (isUseLiveUrl) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+											modifier = Modifier.size(18.dp),
+										)
+									}
+								}
 							}
 
 							// Bulk block / unblock bar in preview
@@ -589,7 +646,9 @@ fun HttpsModificationInspectorDialog(
 										settings.javaScriptEnabled = true
 										settings.allowFileAccess = false
 										settings.allowContentAccess = false
-										settings.domStorageEnabled = false
+										settings.domStorageEnabled = true
+										settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+										settings.userAgentString = settings.userAgentString.replace("; wv)", ")")
 										settings.setGeolocationEnabled(false)
 										settings.javaScriptCanOpenWindowsAutomatically = false
 										settings.setSupportMultipleWindows(false)
@@ -666,7 +725,11 @@ fun HttpsModificationInspectorDialog(
 											}
 
 											override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-												return true
+												if (isPickModeActive.get())
+													return true
+												val reqHost = request?.url?.host?.lowercase().orEmpty()
+												val isSameSite = reqHost.isNotEmpty() && (reqHost == host || reqHost.endsWith(".$ruleDomain"))
+												return !(isSameSite && (request?.isRedirect == true || isUseLiveUrl))
 											}
 
 											override fun onPageFinished(view: WebView?, url: String?) {
@@ -688,13 +751,10 @@ fun HttpsModificationInspectorDialog(
 											}
 										}
 										webViewRef = this
-										loadDataWithBaseURL(
-											record!!.url,
-											previewHtml,
-											"text/html",
-											"utf-8",
-											null,
-										)
+										loadedWithNetworkFilter = isNetworkFilterOn.get()
+										loadedWithLiveUrl = isUseLiveUrl
+										loadedTick = previewReloadTick
+										loadPreviewIntoWebView(this, isUseLiveUrl)
 									}
 								},
 							)
@@ -832,7 +892,7 @@ fun HttpsModificationInspectorDialog(
 								}
 							}
 						}
-					} else if (activeTab == 1) {
+					} else if (!canPreviewPage && activeTab == 1) {
 						Box(
 							contentAlignment = Alignment.Center,
 							modifier = Modifier.fillMaxSize().padding(28.dp),
@@ -1128,7 +1188,7 @@ fun HttpsModificationInspectorDialog(
 													)
 												}
 											}
-											if (hasHtmlSnapshot) {
+											if (canPreviewPage) {
 												IconButton(
 													onClick = {
 														focusedSelector = row.selector
