@@ -19,9 +19,10 @@ import android.os.ParcelFileDescriptor
 import android.system.OsConstants
 import android.util.LruCache
 import androidx.core.app.NotificationCompat
-import com.renwixx.trueadblocker.BlockerApp
+import com.renwixx.trueadblocker.AppContainer
 import com.renwixx.trueadblocker.MainActivity
 import com.renwixx.trueadblocker.R
+import com.renwixx.trueadblocker.appContainer
 import com.renwixx.trueadblocker.data.AppConfig
 import com.renwixx.trueadblocker.data.L3_MODE_AUTO
 import com.renwixx.trueadblocker.data.TrafficSample
@@ -147,7 +148,7 @@ class AdBlockVpnService : VpnService() {
 		if (act == ACTION_SNOOZE) {
 			val minutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, 5).coerceIn(1, 180)
 			val untilMs = System.currentTimeMillis() + minutes * 60_000L
-			BlockerApp.instance.prefs.update { it.copy(isVpnDesired = true, snoozeUntilMs = untilMs) }
+			appContainer().prefs.update { it.copy(isVpnDesired = true, snoozeUntilMs = untilMs) }
 			enterSnoozeMode(untilMs)
 			watchConfigChanges()
 			return START_STICKY
@@ -155,19 +156,19 @@ class AdBlockVpnService : VpnService() {
 
 		if (act == ACTION_RESUME) {
 			cancelSnoozeAlarmAndTicker()
-			BlockerApp.instance.prefs.update { it.copy(isVpnDesired = true, snoozeUntilMs = 0L) }
+			appContainer().prefs.update { it.copy(isVpnDesired = true, snoozeUntilMs = 0L) }
 			startOrReloadTunnel()
 			watchConfigChanges()
 			return START_STICKY
 		}
 
-		BlockerApp.instance.prefs.update { it.copy(isVpnDesired = true) }
-		val savedSnooze = BlockerApp.instance.prefs.state.value.snoozeUntilMs
+		appContainer().prefs.update { it.copy(isVpnDesired = true) }
+		val savedSnooze = appContainer().prefs.state.value.snoozeUntilMs
 		if (savedSnooze > System.currentTimeMillis()) {
 			enterSnoozeMode(savedSnooze)
 		} else {
 			if (savedSnooze != 0L)
-				BlockerApp.instance.prefs.update { it.copy(snoozeUntilMs = 0L) }
+				appContainer().prefs.update { it.copy(snoozeUntilMs = 0L) }
 			startOrReloadTunnel()
 		}
 		watchConfigChanges()
@@ -178,7 +179,7 @@ class AdBlockVpnService : VpnService() {
 	override fun onRevoke() {
 		_wasRevokedOrDenied = true
 		cancelSnoozeAlarmAndTicker()
-		BlockerApp.instance.prefs.update { it.copy(isVpnDesired = false, snoozeUntilMs = 0L) }
+		appContainer().prefs.update { it.copy(isVpnDesired = false, snoozeUntilMs = 0L) }
 		teardownAll()
 		runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
 		showStoppedNotification(this, _lastStats, isForceOpenActivity = true)
@@ -206,7 +207,7 @@ class AdBlockVpnService : VpnService() {
 	fun refreshTunnelModeIfNeeded() {
 		_scope.launch {
 			_dnsCache.evictAll()
-			val cur = BlockerApp.instance.prefs.state.value
+			val cur = appContainer().prefs.state.value
 			if (cur.isVpnDesired && cur.snoozeUntilMs <= System.currentTimeMillis())
 				startOrReloadTunnel()
 		}
@@ -239,7 +240,7 @@ class AdBlockVpnService : VpnService() {
 			while (isActive) {
 				val remMs = untilMs - System.currentTimeMillis()
 				if (remMs <= 0L) {
-					BlockerApp.instance.prefs.update { it.copy(snoozeUntilMs = 0L) }
+					appContainer().prefs.update { it.copy(snoozeUntilMs = 0L) }
 					cancelSnoozeAlarmOnly()
 					startOrReloadTunnel()
 					break
@@ -277,7 +278,7 @@ class AdBlockVpnService : VpnService() {
 	}
 
 	private fun watchConfigChanges() {
-		val prefs = BlockerApp.instance.prefs
+		val prefs = appContainer().prefs
 		if (_configWatchJob == null) {
 			_configWatchJob = _scope.launch {
 				prefs.state
@@ -343,7 +344,7 @@ class AdBlockVpnService : VpnService() {
 		}
 
 		if (_statsWatchJob == null) {
-			val db = BlockerApp.instance.db
+			val db = appContainer().db
 			_statsWatchJob = _scope.launch {
 				var isFirstEmit = true
 				combine(
@@ -388,7 +389,7 @@ class AdBlockVpnService : VpnService() {
 				refreshTransportSnapshot(cm)
 				if (prevWifi != _isOnWifi || prevMob != _isOnMobile) {
 					_dohHttp?.connectionPool?.evictAll()
-					val cfg = BlockerApp.instance.prefs.state.value
+					val cfg = appContainer().prefs.state.value
 					if (cfg.isVpnDesired && cfg.snoozeUntilMs <= System.currentTimeMillis())
 						startOrReloadTunnel()
 				}
@@ -401,7 +402,7 @@ class AdBlockVpnService : VpnService() {
 				refreshTransportSnapshot(cm)
 				if (prevWifi != _isOnWifi || prevMob != _isOnMobile) {
 					_dohHttp?.connectionPool?.evictAll()
-					val cfg = BlockerApp.instance.prefs.state.value
+					val cfg = appContainer().prefs.state.value
 					if (cfg.isVpnDesired && cfg.snoozeUntilMs <= System.currentTimeMillis())
 						startOrReloadTunnel()
 				}
@@ -414,7 +415,7 @@ class AdBlockVpnService : VpnService() {
 				refreshTransportSnapshot(cm)
 				if (prevWifi != _isOnWifi || prevMob != _isOnMobile) {
 					_dohHttp?.connectionPool?.evictAll()
-					val cfg = BlockerApp.instance.prefs.state.value
+					val cfg = appContainer().prefs.state.value
 					if (cfg.isVpnDesired && cfg.snoozeUntilMs <= System.currentTimeMillis())
 						startOrReloadTunnel()
 				}
@@ -488,7 +489,7 @@ class AdBlockVpnService : VpnService() {
 
 	@Synchronized
 	private fun startOrReloadTunnel() {
-		val app = BlockerApp.instance
+		val app = appContainer()
 		val cfg = app.prefs.state.value
 		if (!cfg.isVpnDesired || cfg.snoozeUntilMs > System.currentTimeMillis())
 			return
@@ -752,7 +753,7 @@ class AdBlockVpnService : VpnService() {
 	}
 
 	private fun evaluateSyncDnsDecision(
-		app: BlockerApp,
+		app: AppContainer,
 		liveCfg: AppConfig,
 		rawQuery: ByteArray,
 		parsed: ParsedDnsQuery,
@@ -813,7 +814,7 @@ class AdBlockVpnService : VpnService() {
 	}
 
 	private fun resolveAsyncDnsDecision(
-		app: BlockerApp,
+		app: AppContainer,
 		liveCfg: AppConfig,
 		dohHttp: okhttp3.OkHttpClient,
 		resolveHostFn: (String) -> InetAddress?,
@@ -956,7 +957,7 @@ class AdBlockVpnService : VpnService() {
 
 	private fun publishActiveRuntimeAndNotification(
 		cfg: AppConfig,
-		app: BlockerApp,
+		app: AppContainer,
 		isFullL3: Boolean,
 		transportLabel: String,
 		localProxyPort: Int,
@@ -1012,7 +1013,7 @@ class AdBlockVpnService : VpnService() {
 
 	internal fun requestStop() {
 		cancelSnoozeAlarmAndTicker()
-		BlockerApp.instance.prefs.update { it.copy(isVpnDesired = false, snoozeUntilMs = 0L) }
+		appContainer().prefs.update { it.copy(isVpnDesired = false, snoozeUntilMs = 0L) }
 		teardownAll()
 		runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
 		showStoppedNotification(this, _lastStats)
@@ -1022,7 +1023,7 @@ class AdBlockVpnService : VpnService() {
 	private fun handleMissingVpnConsent() {
 		_wasRevokedOrDenied = true
 		cancelSnoozeAlarmAndTicker()
-		BlockerApp.instance.prefs.update { it.copy(isVpnDesired = false, snoozeUntilMs = 0L) }
+		appContainer().prefs.update { it.copy(isVpnDesired = false, snoozeUntilMs = 0L) }
 		teardownAll()
 		runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
 		showStoppedNotification(this, _lastStats, isForceOpenActivity = true)
@@ -1155,7 +1156,7 @@ class AdBlockVpnService : VpnService() {
 		val runtime: StateFlow<VpnRuntimeState> = _runtime.asStateFlow()
 
 		private fun localizedCtx(ctx: Context): Context = runCatching {
-			TranslationManager.localizedContext(ctx, BlockerApp.instance.prefs.state.value.languageCode)
+			TranslationManager.localizedContext(ctx, ctx.appContainer().prefs.state.value.languageCode)
 		}.getOrDefault(ctx)
 
 		fun start(ctx: Context) {
@@ -1164,7 +1165,7 @@ class AdBlockVpnService : VpnService() {
 		}
 
 		fun stop(ctx: Context) {
-			BlockerApp.instance.prefs.update { it.copy(isVpnDesired = false, snoozeUntilMs = 0L) }
+			ctx.appContainer().prefs.update { it.copy(isVpnDesired = false, snoozeUntilMs = 0L) }
 			val active = instance
 			if (active != null) {
 				active.requestStop()
@@ -1323,7 +1324,7 @@ class AdBlockVpnService : VpnService() {
 			when {
 				!state.isRunning -> showStoppedNotification(ctx, svc._lastStats)
 				state.isSnoozed -> {
-					val untilMs = BlockerApp.instance.prefs.state.value.snoozeUntilMs
+					val untilMs = ctx.appContainer().prefs.state.value.snoozeUntilMs
 					svc.updateNotification(
 						title = "TrueBlock · ${locCtx.getString(R.string.notif_snoozed)}",
 						text = formatPausedOrSnoozedText(locCtx.getString(R.string.notif_protection_paused), svc._lastStats, locCtx),

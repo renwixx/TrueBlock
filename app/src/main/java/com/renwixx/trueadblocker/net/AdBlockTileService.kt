@@ -8,9 +8,9 @@ import android.net.VpnService
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import com.renwixx.trueadblocker.BlockerApp
 import com.renwixx.trueadblocker.MainActivity
 import com.renwixx.trueadblocker.R
+import com.renwixx.trueadblocker.appContainer
 import com.renwixx.trueadblocker.ui.i18n.TranslationManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -97,7 +97,7 @@ class AdBlockTileService : TileService() {
 	private fun syncTile(state: VpnRuntimeState) {
 		val tile = qsTile ?: return
 		val locCtx = runCatching {
-			TranslationManager.localizedContext(this, BlockerApp.instance.prefs.state.value.languageCode)
+			TranslationManager.localizedContext(this, appContainer().prefs.state.value.languageCode)
 		}.getOrDefault(this)
 		val transport = TranslationManager.localizeTransport(locCtx, state.activeTransport)
 		tile.label = "TrueBlock"

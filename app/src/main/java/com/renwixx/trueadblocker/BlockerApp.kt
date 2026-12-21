@@ -1,6 +1,7 @@
 package com.renwixx.trueadblocker
 
 import android.app.Application
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.renwixx.trueadblocker.data.AppDatabase
@@ -19,23 +20,32 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-class BlockerApp : Application() {
-	lateinit var db: AppDatabase
+interface AppContainer {
+	val db: AppDatabase
+	val prefs: AppPrefs
+	val traffic: TrafficPipeline
+	val engine: RuleEngine
+	val ca: CertAuthority
+}
+
+fun Context.appContainer(): AppContainer = applicationContext as AppContainer
+
+class BlockerApp : Application(), AppContainer {
+	override lateinit var db: AppDatabase
 		private set
-	lateinit var prefs: AppPrefs
+	override lateinit var prefs: AppPrefs
 		private set
-	lateinit var traffic: TrafficPipeline
+	override lateinit var traffic: TrafficPipeline
 		private set
-	lateinit var engine: RuleEngine
+	override lateinit var engine: RuleEngine
 		private set
-	lateinit var ca: CertAuthority
+	override lateinit var ca: CertAuthority
 		private set
 
 	private val _appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 	override fun onCreate() {
 		super.onCreate()
-		instance = this
 
 		db = AppDatabase.get(this)
 		prefs = AppPrefs(this)
@@ -135,10 +145,5 @@ class BlockerApp : Application() {
 
 		return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
 			caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-	}
-
-	companion object {
-		lateinit var instance: BlockerApp
-			private set
 	}
 }

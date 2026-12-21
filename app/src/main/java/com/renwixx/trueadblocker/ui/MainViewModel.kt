@@ -18,7 +18,8 @@ import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import androidx.paging.cachedIn
-import com.renwixx.trueadblocker.BlockerApp
+import com.renwixx.trueadblocker.AppContainer
+import com.renwixx.trueadblocker.appContainer
 import com.renwixx.trueadblocker.data.AggregatedLog
 import com.renwixx.trueadblocker.data.AppConfig
 import com.renwixx.trueadblocker.data.AppTrafficRow
@@ -138,13 +139,18 @@ data class InstalledAppItem(
 
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class MainViewModel(application: Application) : AndroidViewModel(application) {
-	private val _app = application as BlockerApp
-	private val _db = _app.db
+class MainViewModel(
+	application: Application,
+	private val _container: AppContainer,
+) : AndroidViewModel(application) {
+	constructor(application: Application) : this(application, application.appContainer())
+
+	private val _app: Application = application
+	private val _db = _container.db
 	private val _labelSp = _app.getSharedPreferences("trueblock_pkg_labels", Context.MODE_PRIVATE)
-	val prefs = _app.prefs
-	val engine = _app.engine
-	val ca = _app.ca
+	val prefs = _container.prefs
+	val engine = _container.engine
+	val ca = _container.ca
 
 	val config: StateFlow<AppConfig> = prefs.state
 	val vpnState = AdBlockVpnService.runtime
@@ -783,7 +789,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 	fun clearTrafficLogs() {
 		viewModelScope.launch(Dispatchers.IO) {
-			_app.traffic.clearAll()
+			_container.traffic.clearAll()
 			_activityResetTick.value = _activityResetTick.value + 1L
 			refreshAnalytics()
 			postMessage(str(R.string.msg_history_cleared))

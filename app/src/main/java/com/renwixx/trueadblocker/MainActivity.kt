@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
 
 	override fun onResume() {
 		super.onResume()
-		val prefs = BlockerApp.instance.prefs
+		val prefs = appContainer().prefs
 		TranslationManager.syncSystemLocaleOnStartupOrResume(
 			ctx = this,
 			currentPrefCode = prefs.state.value.languageCode,
