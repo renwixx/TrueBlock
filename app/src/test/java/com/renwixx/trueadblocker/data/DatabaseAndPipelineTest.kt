@@ -296,4 +296,34 @@ class DatabaseAndPipelineTest {
 		assertEquals(0, db.trafficDao().countAgg())
 		assertTrue(db.trafficDao().getHourlyActivityForApp("com.browser", 0L).isEmpty())
 	}
+
+	@Test
+	fun trafficQueryBuilderOmitsInactivePredicatesAndUsesIndices() {
+		val simple = TrafficQueryBuilder.buildAggPageQuery(
+			q = "",
+			blockFilter = -1,
+			routeMode = 1,
+			appPkg = "",
+			typeFilter = "",
+			customExt = "",
+			hostFilter = "",
+			isTopSort = false,
+			limit = 50,
+			offset = 0,
+		)
+		assertFalse(simple.sql.contains("lastApp"))
+		assertFalse(simple.sql.contains("LIKE"))
+		assertTrue(simple.sql.contains("WHERE isRoute = ? ORDER BY lastSeen DESC"))
+
+		// Verify SQLite planner actually uses index_traffic_agg_isRoute_lastSeen
+		val planLines = ArrayList<String>()
+		db.openHelper.readableDatabase.query("EXPLAIN QUERY PLAN ${simple.sql}", arrayOf(1, 50, 0)).use { c ->
+			while (c.moveToNext())
+				planLines.add(c.getString(c.columnCount - 1))
+		}
+		assertTrue(
+			"Expected composite index usage, got: $planLines",
+			planLines.any { it.contains("index_traffic_agg_isRoute_lastSeen") },
+		)
+	}
 }
