@@ -10,7 +10,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.renwixx.trueadblocker.BlockerApp
 import com.renwixx.trueadblocker.MainActivity
-import com.renwixx.trueadblocker.ui.i18n.ENGLISH_STRINGS
+import com.renwixx.trueadblocker.R
 import com.renwixx.trueadblocker.ui.i18n.TranslationManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -96,29 +96,29 @@ class AdBlockTileService : TileService() {
 
 	private fun syncTile(state: VpnRuntimeState) {
 		val tile = qsTile ?: return
-		val s = runCatching {
-			TranslationManager.resolve(BlockerApp.instance.prefs.state.value.languageCode)
-		}.getOrDefault(ENGLISH_STRINGS)
-		val transport = TranslationManager.localizeTransport(state.activeTransport, s)
+		val locCtx = runCatching {
+			TranslationManager.localizedContext(this, BlockerApp.instance.prefs.state.value.languageCode)
+		}.getOrDefault(this)
+		val transport = TranslationManager.localizeTransport(locCtx, state.activeTransport)
 		tile.label = "TrueBlock"
 		when {
 			!state.isRunning -> {
 				tile.state = Tile.STATE_INACTIVE
-				tile.subtitle = s.sys.tileOff
+				tile.subtitle = locCtx.getString(R.string.tile_off)
 			}
 			state.isSnoozed -> {
 				tile.state = Tile.STATE_INACTIVE
 				val mm = state.snoozeRemainingSec / 60
 				val ss = state.snoozeRemainingSec % 60
-				tile.subtitle = "${s.sys.notifSnoozed} %d:%02d".format(mm, ss)
+				tile.subtitle = "${locCtx.getString(R.string.notif_snoozed)} %d:%02d".format(mm, ss)
 			}
 			state.isPausedByNetworkRule -> {
 				tile.state = Tile.STATE_ACTIVE
-				tile.subtitle = "${s.sys.notifPaused} ($transport)"
+				tile.subtitle = "${locCtx.getString(R.string.notif_paused)} ($transport)"
 			}
 			else -> {
 				tile.state = Tile.STATE_ACTIVE
-				tile.subtitle = "${s.sys.notifActive} ($transport)"
+				tile.subtitle = "${locCtx.getString(R.string.notif_active)} ($transport)"
 			}
 		}
 		tile.updateTile()

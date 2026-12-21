@@ -1,17 +1,46 @@
 package com.renwixx.trueadblocker.ui
 
-import com.renwixx.trueadblocker.ui.i18n.ENGLISH_STRINGS
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.test.core.app.ApplicationProvider
+import com.renwixx.trueadblocker.R
 import com.renwixx.trueadblocker.ui.i18n.TranslationManager
+import java.lang.reflect.Modifier
 import java.util.Locale
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [34])
 class TranslationManagerAndChartTest {
+	private lateinit var ctx: Context
+
+	@Before
+	fun setUp() {
+		ctx = ApplicationProvider.getApplicationContext()
+	}
+
+	private fun allTranslatableStringRes(): List<Pair<String, Int>> {
+		return R.string::class.java.declaredFields
+			.filter { f ->
+				Modifier.isStatic(f.modifiers) &&
+					f.type == Int::class.javaPrimitiveType &&
+					f.name != "app_name"
+			}
+			.map { f -> f.name to f.getInt(null) }
+			.sortedBy { it.first }
+	}
+
 	@Test
-	fun translationManagerCoversAll26LanguagesInUnifiedList() {
+	fun translationManagerCoversAll26LanguagesInAndroidStringResources() {
 		val all = TranslationManager.supportedLanguages
 		val codes = all.map { it.code }
 		assertEquals("Language codes must be unique", codes.size, codes.toSet().size)
@@ -24,72 +53,67 @@ class TranslationManagerAndChartTest {
 		)
 		assertEquals(expectedCodes, codes.toSet())
 
+		val enCtx = TranslationManager.localizedContext(ctx, "en")
+		val enSettings = enCtx.getString(R.string.settings_title)
+
 		for (opt in all) {
 			assertTrue(opt.nativeName.isNotBlank())
 			assertTrue(opt.englishName.isNotBlank())
 			if (!opt.isSystem) {
-				val s = TranslationManager.resolve(opt.code)
-				assertTrue("navHome blank for ${opt.code}", s.navHome.isNotBlank())
-				assertTrue("homeBlockedPrefix blank for ${opt.code}", s.homeBlockedPrefix.isNotBlank())
-				assertTrue("proxiesAdd blank for ${opt.code}", s.proxiesAdd.isNotBlank())
+				val locCtx = TranslationManager.localizedContext(ctx, opt.code)
+				assertTrue("nav_home blank for ${opt.code}", locCtx.getString(R.string.nav_home).isNotBlank())
+				assertTrue("home_blocked_prefix blank for ${opt.code}", locCtx.getString(R.string.home_blocked_prefix).isNotBlank())
+				assertTrue("proxies_add blank for ${opt.code}", locCtx.getString(R.string.proxies_add).isNotBlank())
 				if (opt.code != "en")
-					assertNotEquals("Language ${opt.code} must be translated", ENGLISH_STRINGS.settingsTitle, s.settingsTitle)
+					assertNotEquals("Language ${opt.code} must be translated", enSettings, locCtx.getString(R.string.settings_title))
 			}
 		}
+
+		assertEquals(LayoutDirection.Rtl, TranslationManager.layoutDirectionForCode("ar"))
+		assertEquals(LayoutDirection.Ltr, TranslationManager.layoutDirectionForCode("en"))
+		assertEquals(LayoutDirection.Ltr, TranslationManager.layoutDirectionForCode("ru"))
 	}
 
 	@Test
-	fun allTranslationsHaveNonBlankFieldsAndValidFormatSpecifiers() {
-		val formatRegex = Regex("%[sd]")
-		fun extractFields(obj: Any): Map<String, String> =
-			obj.javaClass.declaredFields
-				.filter { it.type == String::class.java }
-				.associate { f ->
-					f.isAccessible = true
-					f.name to (f.get(obj) as String)
-				}
+	fun allAndroidStringResourcesHaveNonBlankValuesAndValidFormatSpecifiers() {
+		val formatRegex = Regex("%(?:\\d+\\$)?[sd]")
+		val allEntries = allTranslatableStringRes()
+		assertTrue("Expected >500 string resources, found ${allEntries.size}", allEntries.size > 500)
 
-		val enMain = extractFields(ENGLISH_STRINGS.main)
-		val enTools = extractFields(ENGLISH_STRINGS.tools)
-		val enSys = extractFields(ENGLISH_STRINGS.sys)
+		val enCtx = TranslationManager.localizedContext(ctx, "en")
+		val enValues = allEntries.associate { (name, id) -> name to enCtx.getString(id) }
 
 		for (opt in TranslationManager.supportedLanguages) {
 			if (opt.isSystem) continue
-			val s = TranslationManager.resolve(opt.code)
-			val groups = listOf(
-				Triple("main", enMain, extractFields(s.main)),
-				Triple("tools", enTools, extractFields(s.tools)),
-				Triple("sys", enSys, extractFields(s.sys)),
-			)
+			val locCtx = TranslationManager.localizedContext(ctx, opt.code)
 			var translatedCount = 0
 			var totalCount = 0
-			for ((groupName, enMap, locMap) in groups) {
-				for ((field, enVal) in enMap) {
-					val locVal = locMap.getValue(field)
-					assertTrue("${opt.code}.$groupName.$field is blank", locVal.isNotBlank())
-					val enSpecs = formatRegex.findAll(enVal).map { it.value }.toList()
-					val locSpecs = formatRegex.findAll(locVal).map { it.value }.toList()
-					assertEquals(
-						"${opt.code}.$groupName.$field format specifiers mismatch",
-						enSpecs,
-						locSpecs,
-					)
-					totalCount++
-					if (locVal != enVal) translatedCount++
-				}
+
+			for ((name, id) in allEntries) {
+				val enVal = enValues.getValue(name)
+				val locVal = locCtx.getString(id)
+				assertTrue("${opt.code}.$name is blank", locVal.isNotBlank())
+
+				val enSpecs = formatRegex.findAll(enVal).map { it.value }.toList()
+				val locSpecs = formatRegex.findAll(locVal).map { it.value }.toList()
+				assertEquals("${opt.code}.$name format specifiers mismatch", enSpecs, locSpecs)
+
+				totalCount++
+				if (locVal != enVal) translatedCount++
 			}
-			// Exercise all formatted templates to guarantee runtime safety
-			s.main.timeSecAgo.format(5)
-			s.main.timeMinAgo.format(3)
-			s.main.timeHrAgo.format(2)
-			s.main.timeDayAgo.format(4)
-			s.tools.trackRulesDesc.format(12)
-			s.tools.blIntervalEvery.format(6)
-			s.tools.httpsPinnedSub.format(7)
-			s.sys.engLiveNote.format(1, "ON")
-			s.sys.engStripParamsSub.format(10)
-			s.sys.engCosmeticSub.format(150)
-			s.sys.msgRulesImported.format(25)
+
+			// Exercise all formatted string resources at runtime
+			locCtx.getString(R.string.time_sec_ago, 5)
+			locCtx.getString(R.string.time_min_ago, 3)
+			locCtx.getString(R.string.time_hr_ago, 2)
+			locCtx.getString(R.string.time_day_ago, 4)
+			locCtx.getString(R.string.track_rules_desc, 12)
+			locCtx.getString(R.string.bl_interval_every, 6)
+			locCtx.getString(R.string.https_pinned_sub, 7)
+			locCtx.getString(R.string.eng_live_note, 1, "ON")
+			locCtx.getString(R.string.eng_strip_params_sub, 10)
+			locCtx.getString(R.string.eng_cosmetic_sub, 150)
+			locCtx.getString(R.string.msg_rules_imported, 25)
 
 			if (opt.code != "en") {
 				assertTrue(
@@ -102,14 +126,14 @@ class TranslationManagerAndChartTest {
 
 	@Test
 	fun localizationHelpersTranslateDynamicLabels() {
-		val ru = TranslationManager.resolve("ru")
-		assertEquals(ru.main.transportMobile, TranslationManager.localizeTransport("Mobile", ru))
-		assertEquals("Wi-Fi", TranslationManager.localizeTransport("Wi-Fi", ru))
-		assertEquals(ru.tools.catAdsTrackers, TranslationManager.localizeBlocklistCategory("Ads & Trackers", ru))
-		assertEquals(ru.main.ruleSourceFirewall, TranslationManager.localizeRuleSource("Per-App Firewall", ru))
+		val ruCtx = TranslationManager.localizedContext(ctx, "ru")
+		assertEquals(ruCtx.getString(R.string.transport_mobile), TranslationManager.localizeTransport(ruCtx, "Mobile"))
+		assertEquals("Wi-Fi", TranslationManager.localizeTransport(ruCtx, "Wi-Fi"))
+		assertEquals(ruCtx.getString(R.string.cat_ads_trackers), TranslationManager.localizeBlocklistCategory(ruCtx, "Ads & Trackers"))
+		assertEquals(ruCtx.getString(R.string.rule_source_firewall), TranslationManager.localizeRuleSource(ruCtx, "Per-App Firewall"))
 		assertEquals(
-			"${ru.main.ruleSourceCustom} (${ru.main.filterAllowed} • ${ru.tools.ruleModeExact} • ${ru.tools.ruleRouteTag})",
-			TranslationManager.localizeRuleSource("Custom Rule (Allowed • Exact • Route)", ru),
+			"${ruCtx.getString(R.string.rule_source_custom)} (${ruCtx.getString(R.string.filter_allowed)} • ${ruCtx.getString(R.string.rule_mode_exact)} • ${ruCtx.getString(R.string.rule_route_tag)})",
+			TranslationManager.localizeRuleSource(ruCtx, "Custom Rule (Allowed • Exact • Route)"),
 		)
 	}
 

@@ -21,11 +21,10 @@ import android.util.LruCache
 import androidx.core.app.NotificationCompat
 import com.renwixx.trueadblocker.BlockerApp
 import com.renwixx.trueadblocker.MainActivity
+import com.renwixx.trueadblocker.R
 import com.renwixx.trueadblocker.data.AppConfig
 import com.renwixx.trueadblocker.data.L3_MODE_AUTO
 import com.renwixx.trueadblocker.data.TrafficSample
-import com.renwixx.trueadblocker.ui.i18n.AppStrings
-import com.renwixx.trueadblocker.ui.i18n.ENGLISH_STRINGS
 import com.renwixx.trueadblocker.ui.i18n.TranslationManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -120,10 +119,10 @@ class AdBlockVpnService : VpnService() {
 	}
 
 	override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-		val s = currentStrings()
+		val locCtx = localizedCtx(this)
 		val initNotif = buildNotification(
-			title = "TrueBlock · ${s.sys.notifActive}",
-			statusText = formatActiveNotificationText(_lastStats, _sessionBlocked.get(), s),
+			title = "TrueBlock · ${locCtx.getString(R.string.notif_active)}",
+			statusText = formatActiveNotificationText(_lastStats, _sessionBlocked.get(), locCtx),
 			isSnoozed = false,
 		)
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
@@ -227,10 +226,10 @@ class AdBlockVpnService : VpnService() {
 		_proxy = null
 
 		scheduleSnoozeWakeupAlarm(untilMs)
-		val s = currentStrings()
+		val locCtx = localizedCtx(this)
 		updateNotification(
-			title = "TrueBlock · ${s.sys.notifSnoozed}",
-			text = formatPausedOrSnoozedText(s.sys.notifProtectionPaused, _lastStats, s),
+			title = "TrueBlock · ${locCtx.getString(R.string.notif_snoozed)}",
+			text = formatPausedOrSnoozedText(locCtx.getString(R.string.notif_protection_paused), _lastStats, locCtx),
 			isSnoozed = true,
 			snoozeUntilMs = untilMs,
 		)
@@ -507,11 +506,11 @@ class AdBlockVpnService : VpnService() {
 				proxyPort = 0,
 				sessionBlocked = _sessionBlocked.get(),
 			)
-			val s = currentStrings()
-			val locTransport = TranslationManager.localizeTransport(transportLabel, s)
+			val locCtx = localizedCtx(this)
+			val locTransport = TranslationManager.localizeTransport(locCtx, transportLabel)
 			updateNotification(
-				title = "TrueBlock · ${s.sys.notifPaused} ($locTransport)",
-				text = formatPausedOrSnoozedText("${s.sys.notifPausedOn} $locTransport", _lastStats, s),
+				title = "TrueBlock · ${locCtx.getString(R.string.notif_paused)} ($locTransport)",
+				text = formatPausedOrSnoozedText("${locCtx.getString(R.string.notif_paused_on)} $locTransport", _lastStats, locCtx),
 				isSnoozed = false,
 			)
 			return
@@ -1066,10 +1065,10 @@ class AdBlockVpnService : VpnService() {
 				return
 		}
 		_lastNotifUpdateMs.set(now)
-		val s = currentStrings()
-		val locTransport = TranslationManager.localizeTransport(state.activeTransport, s)
-		val title = "TrueBlock · ${s.sys.notifActive} ($locTransport)"
-		val text = formatActiveNotificationText(_lastStats, _sessionBlocked.get(), s)
+		val locCtx = localizedCtx(this)
+		val locTransport = TranslationManager.localizeTransport(locCtx, state.activeTransport)
+		val title = "TrueBlock · ${locCtx.getString(R.string.notif_active)} ($locTransport)"
+		val text = formatActiveNotificationText(_lastStats, _sessionBlocked.get(), locCtx)
 		updateNotification(title = title, text = text, isSnoozed = false)
 	}
 
@@ -1093,7 +1092,7 @@ class AdBlockVpnService : VpnService() {
 		isSnoozed: Boolean,
 		snoozeUntilMs: Long = 0L,
 	): Notification {
-		val s = currentStrings()
+		val locCtx = localizedCtx(this)
 		val openIntent = buildOpenAppPendingIntent(this)
 		val stopIntent = PendingIntent.getService(
 			this,
@@ -1121,10 +1120,10 @@ class AdBlockVpnService : VpnService() {
 					.setUsesChronometer(true)
 					.setChronometerCountDown(true)
 			}
-			builder.addAction(0, s.main.resume, buildResumePendingIntent())
+			builder.addAction(0, locCtx.getString(R.string.resume), buildResumePendingIntent())
 		}
 
-		builder.addAction(0, s.main.btnStop, stopIntent)
+		builder.addAction(0, locCtx.getString(R.string.btn_stop), stopIntent)
 
 		return builder.build()
 	}
@@ -1152,9 +1151,9 @@ class AdBlockVpnService : VpnService() {
 		private val _runtime = MutableStateFlow(VpnRuntimeState())
 		val runtime: StateFlow<VpnRuntimeState> = _runtime.asStateFlow()
 
-		private fun currentStrings(): AppStrings = runCatching {
-			TranslationManager.resolve(BlockerApp.instance.prefs.state.value.languageCode)
-		}.getOrDefault(ENGLISH_STRINGS)
+		private fun localizedCtx(ctx: Context): Context = runCatching {
+			TranslationManager.localizedContext(ctx, BlockerApp.instance.prefs.state.value.languageCode)
+		}.getOrDefault(ctx)
 
 		fun start(ctx: Context) {
 			val i = Intent(ctx, AdBlockVpnService::class.java).apply { action = ACTION_START }
@@ -1181,7 +1180,7 @@ class AdBlockVpnService : VpnService() {
 		) {
 			ensureNotificationChannel(ctx)
 			val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
-			val s = currentStrings()
+			val locCtx = localizedCtx(ctx)
 			val openIntent = buildOpenAppPendingIntent(ctx)
 			val isConsentReady = !isForceOpenActivity && runCatching { VpnService.prepare(ctx) == null }.getOrDefault(false)
 			val startActionIntent = if (isConsentReady) {
@@ -1203,10 +1202,10 @@ class AdBlockVpnService : VpnService() {
 				)
 			}
 			val effectiveStats = if (stats.totalRequests > 0L || stats.totalBlocked > 0L) stats else _cachedStats
-			val text = formatPausedOrSnoozedText(s.sys.notifFilteringStopped, effectiveStats, s)
+			val text = formatPausedOrSnoozedText(locCtx.getString(R.string.notif_filtering_stopped), effectiveStats, locCtx)
 			val notif = NotificationCompat.Builder(ctx, CHANNEL_ID)
 				.setSmallIcon(android.R.drawable.ic_secure)
-				.setContentTitle("TrueBlock · ${s.sys.notifStopped}")
+				.setContentTitle("TrueBlock · ${locCtx.getString(R.string.notif_stopped)}")
 				.setContentText(text)
 				.setStyle(NotificationCompat.BigTextStyle().bigText(text))
 				.setOngoing(true)
@@ -1214,7 +1213,7 @@ class AdBlockVpnService : VpnService() {
 				.setSilent(true)
 				.setOnlyAlertOnce(true)
 				.setContentIntent(openIntent)
-				.addAction(0, s.main.btnStart, startActionIntent)
+				.addAction(0, locCtx.getString(R.string.btn_start), startActionIntent)
 				.build()
 			runCatching { nm.notify(NOTIF_ID, notif) }
 		}
@@ -1222,12 +1221,15 @@ class AdBlockVpnService : VpnService() {
 		internal fun formatActiveNotificationText(
 			stats: NotificationStats,
 			sessionBlocked: Long,
-			s: AppStrings = ENGLISH_STRINGS,
+			ctx: Context? = null,
 		): String {
 			val blocked = stats.totalBlocked.coerceAtLeast(sessionBlocked)
 			val total = stats.totalRequests.coerceAtLeast(blocked)
+			val blockedPrefix = ctx?.getString(R.string.home_blocked_prefix) ?: "Blocked"
+			val sessionLabel = ctx?.getString(R.string.notif_session) ?: "Session"
+			val paramsLabel = ctx?.getString(R.string.notif_params) ?: "Params"
 			val sb = StringBuilder()
-			sb.append(s.main.homeBlockedPrefix).append(' ')
+			sb.append(blockedPrefix).append(' ')
 			sb.append(formatCompactCount(blocked))
 			sb.append(" / ")
 			sb.append(formatCompactCount(total))
@@ -1235,9 +1237,9 @@ class AdBlockVpnService : VpnService() {
 				val pct = (blocked * 100L / total).coerceIn(0L, 100L)
 				sb.append(" (").append(pct).append("%)")
 			}
-			sb.append(" · ").append(s.sys.notifSession).append(' ').append(formatCompactCount(sessionBlocked))
+			sb.append(" · ").append(sessionLabel).append(' ').append(formatCompactCount(sessionBlocked))
 			if (stats.totalTrackerParams > 0L)
-				sb.append(" · ").append(s.sys.notifParams).append(' ').append(formatCompactCount(stats.totalTrackerParams))
+				sb.append(" · ").append(paramsLabel).append(' ').append(formatCompactCount(stats.totalTrackerParams))
 			if (stats.totalCname > 0L)
 				sb.append(" · CNAME ").append(formatCompactCount(stats.totalCname))
 
@@ -1247,14 +1249,15 @@ class AdBlockVpnService : VpnService() {
 		internal fun formatPausedOrSnoozedText(
 			prefix: String,
 			stats: NotificationStats,
-			s: AppStrings = ENGLISH_STRINGS,
+			ctx: Context? = null,
 		): String {
 			val blocked = stats.totalBlocked
 			val total = stats.totalRequests.coerceAtLeast(blocked)
 			if (total <= 0L)
 				return prefix
 
-			return "$prefix · ${s.main.homeBlockedPrefix} ${formatCompactCount(blocked)} / ${formatCompactCount(total)}"
+			val blockedPrefix = ctx?.getString(R.string.home_blocked_prefix) ?: "Blocked"
+			return "$prefix · $blockedPrefix ${formatCompactCount(blocked)} / ${formatCompactCount(total)}"
 		}
 
 		internal fun formatCompactCount(value: Long): String {
@@ -1269,13 +1272,13 @@ class AdBlockVpnService : VpnService() {
 
 		private fun ensureNotificationChannel(ctx: Context) {
 			val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
-			val s = currentStrings()
+			val locCtx = localizedCtx(ctx)
 			val channel = NotificationChannel(
 				CHANNEL_ID,
-				s.sys.notifChannelName,
+				locCtx.getString(R.string.notif_channel_name),
 				NotificationManager.IMPORTANCE_LOW,
 			).apply {
-				description = s.sys.notifChannelDesc
+				description = locCtx.getString(R.string.notif_channel_desc)
 				setShowBadge(false)
 			}
 			nm.createNotificationChannel(channel)
@@ -1313,23 +1316,23 @@ class AdBlockVpnService : VpnService() {
 				return
 			}
 			val state = runtime.value
-			val s = currentStrings()
+			val locCtx = localizedCtx(ctx)
 			when {
 				!state.isRunning -> showStoppedNotification(ctx, svc._lastStats)
 				state.isSnoozed -> {
 					val untilMs = BlockerApp.instance.prefs.state.value.snoozeUntilMs
 					svc.updateNotification(
-						title = "TrueBlock · ${s.sys.notifSnoozed}",
-						text = formatPausedOrSnoozedText(s.sys.notifProtectionPaused, svc._lastStats, s),
+						title = "TrueBlock · ${locCtx.getString(R.string.notif_snoozed)}",
+						text = formatPausedOrSnoozedText(locCtx.getString(R.string.notif_protection_paused), svc._lastStats, locCtx),
 						isSnoozed = true,
 						snoozeUntilMs = untilMs,
 					)
 				}
 				state.isPausedByNetworkRule -> {
-					val loc = TranslationManager.localizeTransport(state.activeTransport, s)
+					val loc = TranslationManager.localizeTransport(locCtx, state.activeTransport)
 					svc.updateNotification(
-						title = "TrueBlock · ${s.sys.notifPaused} ($loc)",
-						text = formatPausedOrSnoozedText("${s.sys.notifPausedOn} $loc", svc._lastStats, s),
+						title = "TrueBlock · ${locCtx.getString(R.string.notif_paused)} ($loc)",
+						text = formatPausedOrSnoozedText("${locCtx.getString(R.string.notif_paused_on)} $loc", svc._lastStats, locCtx),
 						isSnoozed = false,
 					)
 				}

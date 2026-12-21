@@ -39,6 +39,12 @@ class BlockerApp : Application() {
 
 		db = AppDatabase.get(this)
 		prefs = AppPrefs(this)
+		TranslationManager.syncSystemLocaleOnStartupOrResume(
+			ctx = this,
+			currentPrefCode = prefs.state.value.languageCode,
+			isStartup = true,
+			onAdoptExternalCode = { code -> prefs.update { it.copy(languageCode = code) } },
+		)
 		traffic = TrafficPipeline(db.trafficDao(), db.trackerParamDao(), prefs)
 		engine = RuleEngine(this, db)
 		ca = CertAuthority(this, isAutoLoad = false)
@@ -112,8 +118,8 @@ class BlockerApp : Application() {
 
 				val latestCfg = prefs.state.value
 				if (AppUpdater.shouldNotifyUpdate(info, latestCfg.lastNotifiedUpdateKey)) {
-					val strings = TranslationManager.resolve(latestCfg.languageCode)
-					if (AppUpdater.showUpdateNotification(this, info, strings))
+					val locCtx = TranslationManager.localizedContext(this, latestCfg.languageCode)
+					if (AppUpdater.showUpdateNotification(locCtx, info))
 						prefs.update { it.copy(lastNotifiedUpdateKey = info.identityKey()) }
 				}
 			} else if (AppUpdater.state.value !is UpdateUiState.ReadyToInstall) {

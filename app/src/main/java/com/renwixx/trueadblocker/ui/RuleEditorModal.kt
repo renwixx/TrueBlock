@@ -47,9 +47,10 @@ import com.renwixx.trueadblocker.data.MODE_EXACT
 import com.renwixx.trueadblocker.data.MODE_REGEX
 import com.renwixx.trueadblocker.data.MODE_WILDCARD
 import com.renwixx.trueadblocker.engine.RuleEngine
-import com.renwixx.trueadblocker.ui.i18n.tr
 import com.renwixx.trueadblocker.ui.theme.ShieldGreen
 import com.renwixx.trueadblocker.ui.theme.ShieldRed
+import com.renwixx.trueadblocker.R
+import androidx.compose.ui.res.stringResource
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -134,9 +135,6 @@ fun RuleEditorDialog(
 	}
 
 	val accent = MaterialTheme.colorScheme.primary
-	val s = tr()
-	val t = s.tools
-	val m = s.main
 
 	Dialog(
 		onDismissRequest = onDismiss,
@@ -157,13 +155,13 @@ fun RuleEditorDialog(
 					.padding(horizontal = 20.dp, vertical = 16.dp),
 			) {
 				Text(
-					text = if (initialRule != null) t.ruleEditTitle else t.ruleNewTitle,
+					text = if (initialRule != null) stringResource(R.string.rule_edit_title) else stringResource(R.string.rule_new_title),
 					fontSize = 18.sp,
 					fontWeight = FontWeight.SemiBold,
 				)
 
 				Spacer(Modifier.height(12.dp))
-				Text(t.ruleAction, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				Text(stringResource(R.string.rule_action), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 				FlowRow(
 					horizontalArrangement = Arrangement.spacedBy(8.dp),
 					verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -171,7 +169,7 @@ fun RuleEditorDialog(
 					FilterChip(
 						selected = !isAllow,
 						onClick = { isAllow = false },
-						label = { Text(t.ruleBlock, maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text(stringResource(R.string.rule_block), maxLines = 1, softWrap = false, fontSize = 13.sp) },
 						colors = FilterChipDefaults.filterChipColors(
 							selectedContainerColor = ShieldRed.copy(alpha = 0.22f),
 							selectedLabelColor = ShieldRed,
@@ -180,7 +178,7 @@ fun RuleEditorDialog(
 					FilterChip(
 						selected = isAllow,
 						onClick = { isAllow = true },
-						label = { Text(t.ruleAllowException, maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text(stringResource(R.string.rule_allow_exception), maxLines = 1, softWrap = false, fontSize = 13.sp) },
 						colors = FilterChipDefaults.filterChipColors(
 							selectedContainerColor = ShieldGreen.copy(alpha = 0.22f),
 							selectedLabelColor = ShieldGreen,
@@ -189,7 +187,7 @@ fun RuleEditorDialog(
 				}
 
 				Spacer(Modifier.height(8.dp))
-				Text(t.ruleScope, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				Text(stringResource(R.string.rule_scope), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 				FlowRow(
 					horizontalArrangement = Arrangement.spacedBy(8.dp),
 					verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -197,7 +195,7 @@ fun RuleEditorDialog(
 					FilterChip(
 						selected = !isRoute,
 						onClick = { isRoute = false },
-						label = { Text(t.ruleDomain, maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text(stringResource(R.string.rule_domain), maxLines = 1, softWrap = false, fontSize = 13.sp) },
 						colors = FilterChipDefaults.filterChipColors(
 							selectedContainerColor = accent.copy(alpha = 0.22f),
 							selectedLabelColor = accent,
@@ -206,7 +204,7 @@ fun RuleEditorDialog(
 					FilterChip(
 						selected = isRoute,
 						onClick = { isRoute = true },
-						label = { Text(t.ruleUrlRoute, maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text(stringResource(R.string.rule_url_route), maxLines = 1, softWrap = false, fontSize = 13.sp) },
 						colors = FilterChipDefaults.filterChipColors(
 							selectedContainerColor = accent.copy(alpha = 0.22f),
 							selectedLabelColor = accent,
@@ -215,7 +213,7 @@ fun RuleEditorDialog(
 				}
 
 				Spacer(Modifier.height(8.dp))
-				Text(t.ruleMatchMode, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				Text(stringResource(R.string.rule_match_mode), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 				FlowRow(
 					horizontalArrangement = Arrangement.spacedBy(8.dp),
 					verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -223,22 +221,22 @@ fun RuleEditorDialog(
 					FilterChip(
 						selected = matchMode == MODE_EXACT,
 						onClick = { matchMode = MODE_EXACT },
-						label = { Text(t.ruleModeExact, maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text(stringResource(R.string.rule_mode_exact), maxLines = 1, softWrap = false, fontSize = 13.sp) },
 					)
 					FilterChip(
 						selected = matchMode == MODE_WILDCARD,
 						onClick = { matchMode = MODE_WILDCARD },
-						label = { Text("${t.ruleModeWildcard} (*, ?)", maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text("${stringResource(R.string.rule_mode_wildcard)} (*, ?)", maxLines = 1, softWrap = false, fontSize = 13.sp) },
 					)
 					FilterChip(
 						selected = matchMode == MODE_REGEX,
 						onClick = { matchMode = MODE_REGEX },
-						label = { Text(t.ruleModeRegex, maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text(stringResource(R.string.rule_mode_regex), maxLines = 1, softWrap = false, fontSize = 13.sp) },
 					)
 				}
 
 				Spacer(Modifier.height(8.dp))
-				Text(t.ruleAppsScope, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				Text(stringResource(R.string.rule_apps_scope), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 				FlowRow(
 					horizontalArrangement = Arrangement.spacedBy(8.dp),
 					verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -246,7 +244,7 @@ fun RuleEditorDialog(
 					FilterChip(
 						selected = !isPerAppScope,
 						onClick = { isPerAppScope = false },
-						label = { Text(t.ruleAllApps, maxLines = 1, softWrap = false, fontSize = 13.sp) },
+						label = { Text(stringResource(R.string.rule_all_apps), maxLines = 1, softWrap = false, fontSize = 13.sp) },
 						colors = FilterChipDefaults.filterChipColors(
 							selectedContainerColor = accent.copy(alpha = 0.22f),
 							selectedLabelColor = accent,
@@ -256,7 +254,7 @@ fun RuleEditorDialog(
 						selected = isPerAppScope,
 						onClick = { isPerAppScope = true },
 						label = {
-							val lbl = if (selectedApps.isEmpty()) t.ruleSelectedApps else "${t.ruleSelectedApps} (${selectedApps.size})"
+							val lbl = if (selectedApps.isEmpty()) stringResource(R.string.rule_selected_apps) else "${stringResource(R.string.rule_selected_apps)} (${selectedApps.size})"
 							Text(lbl, maxLines = 1, softWrap = false, fontSize = 13.sp)
 						},
 						colors = FilterChipDefaults.filterChipColors(
@@ -279,7 +277,7 @@ fun RuleEditorDialog(
 							value = appQuery,
 							onValueChange = { appQuery = it },
 							textStyle = TextStyle(fontSize = 12.5.sp),
-							placeholder = { Text(m.searchPlaceholder, fontSize = 12.sp) },
+							placeholder = { Text(stringResource(R.string.search_placeholder), fontSize = 12.sp) },
 							singleLine = true,
 							modifier = Modifier.fillMaxWidth(),
 						)
@@ -341,11 +339,11 @@ fun RuleEditorDialog(
 					textStyle = TextStyle(fontSize = 13.sp),
 					label = {
 						val hint = when {
-							matchMode == MODE_REGEX -> t.ruleHintRegex
-							isRoute && matchMode == MODE_WILDCARD -> t.ruleHintRouteWild
-							isRoute -> t.ruleHintRouteExact
-							matchMode == MODE_WILDCARD -> t.ruleHintHostWild
-							else -> t.ruleHintHostExact
+							matchMode == MODE_REGEX -> stringResource(R.string.rule_hint_regex)
+							isRoute && matchMode == MODE_WILDCARD -> stringResource(R.string.rule_hint_route_wild)
+							isRoute -> stringResource(R.string.rule_hint_route_exact)
+							matchMode == MODE_WILDCARD -> stringResource(R.string.rule_hint_host_wild)
+							else -> stringResource(R.string.rule_hint_host_exact)
 						}
 						Text(hint, fontSize = 12.sp, maxLines = 1)
 					},
@@ -354,7 +352,7 @@ fun RuleEditorDialog(
 						if (regexError != null) {
 							Text(regexError, color = ShieldRed, fontSize = 11.sp)
 						} else if (isRoute) {
-							Text(t.ruleRouteNote, fontSize = 11.sp)
+							Text(stringResource(R.string.rule_route_note), fontSize = 11.sp)
 						}
 					},
 					singleLine = true,
@@ -366,7 +364,7 @@ fun RuleEditorDialog(
 					value = note,
 					onValueChange = { note = it },
 					textStyle = TextStyle(fontSize = 13.sp),
-					label = { Text(t.ruleNoteLabel, fontSize = 12.sp) },
+					label = { Text(stringResource(R.string.rule_note_label), fontSize = 12.sp) },
 					singleLine = true,
 					modifier = Modifier.fillMaxWidth(),
 				)
@@ -379,23 +377,23 @@ fun RuleEditorDialog(
 						.background(MaterialTheme.colorScheme.surfaceVariant)
 						.padding(12.dp),
 				) {
-					Text(t.ruleTesterTitle, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+					Text(stringResource(R.string.rule_tester_title), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
 					Spacer(Modifier.height(6.dp))
 					OutlinedTextField(
 						value = testSample,
 						onValueChange = { testSample = it },
 						textStyle = TextStyle(fontSize = 13.sp),
-						label = { Text(t.ruleTestInput, fontSize = 11.sp) },
+						label = { Text(stringResource(R.string.rule_test_input), fontSize = 11.sp) },
 						singleLine = true,
 						modifier = Modifier.fillMaxWidth(),
 					)
 					Spacer(Modifier.height(6.dp))
 					val statusText = when {
-						pattern.isBlank() -> t.ruleTestEnter
-						regexError != null -> t.ruleTestInvalidRegex
-						isTestMatched && isAllow -> t.ruleTestMatchAllow
-						isTestMatched -> t.ruleTestMatchBlock
-						else -> t.ruleTestNoMatch
+						pattern.isBlank() -> stringResource(R.string.rule_test_enter)
+						regexError != null -> stringResource(R.string.rule_test_invalid_regex)
+						isTestMatched && isAllow -> stringResource(R.string.rule_test_match_allow)
+						isTestMatched -> stringResource(R.string.rule_test_match_block)
+						else -> stringResource(R.string.rule_test_no_match)
 					}
 					val statusCol = when {
 						!isTestMatched -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -411,13 +409,13 @@ fun RuleEditorDialog(
 					modifier = Modifier.fillMaxWidth(),
 				) {
 					TextButton(onClick = onDismiss) {
-						Text(m.cancel)
+						Text(stringResource(R.string.cancel))
 					}
 					TextButton(
 						enabled = pattern.isNotBlank() && regexError == null && (!isPerAppScope || selectedApps.isNotEmpty()),
 						onClick = { onSave(previewRule) },
 					) {
-						Text(m.save, color = accent, fontWeight = FontWeight.Bold)
+						Text(stringResource(R.string.save), color = accent, fontWeight = FontWeight.Bold)
 					}
 				}
 			}

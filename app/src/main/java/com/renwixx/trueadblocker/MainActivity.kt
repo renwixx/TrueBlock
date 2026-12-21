@@ -59,7 +59,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -77,7 +81,7 @@ import com.renwixx.trueadblocker.ui.BackupSectionsDialog
 import com.renwixx.trueadblocker.ui.HomeScreen
 import com.renwixx.trueadblocker.ui.MainViewModel
 import com.renwixx.trueadblocker.ui.SettingsScreen
-import com.renwixx.trueadblocker.ui.i18n.LocalAppStrings
+import com.renwixx.trueadblocker.ui.i18n.LocalizedActivityContext
 import com.renwixx.trueadblocker.ui.i18n.TranslationManager
 import com.renwixx.trueadblocker.ui.theme.AppEaseOut
 import com.renwixx.trueadblocker.ui.theme.TrueAdBlockerTheme
@@ -92,6 +96,17 @@ private data class NavDestination(
 class MainActivity : ComponentActivity() {
 	private val _pendingOpenTab = mutableStateOf<Int?>(null)
 	private val _pendingStartVpn = mutableStateOf(false)
+
+	override fun onResume() {
+		super.onResume()
+		val prefs = BlockerApp.instance.prefs
+		TranslationManager.syncSystemLocaleOnStartupOrResume(
+			ctx = this,
+			currentPrefCode = prefs.state.value.languageCode,
+			isStartup = false,
+			onAdoptExternalCode = { code -> prefs.update { it.copy(languageCode = code) } },
+		)
+	}
 
 	override fun onNewIntent(intent: Intent) {
 		super.onNewIntent(intent)
@@ -184,7 +199,7 @@ class MainActivity : ComponentActivity() {
 				if (res.resultCode == RESULT_OK)
 					AdBlockVpnService.start(this@MainActivity)
 				else
-					vm.postMessage(vm.currentStrings().sys.msgVpnDenied)
+					vm.postMessage(vm.str(R.string.msg_vpn_denied))
 			}
 
 			fun launchVpnConsentOrStart() {
@@ -217,14 +232,14 @@ class MainActivity : ComponentActivity() {
 			) { uri ->
 				if (uri != null) {
 					scope.launch(Dispatchers.IO) {
-						val s = vm.currentStrings().sys
+						val locCtx = vm.localizedContext()
 						runCatching {
-							val bytes = vm.ca.getPemBytes() ?: throw IllegalStateException(s.msgCaNotGen)
-							val out = contentResolver.openOutputStream(uri) ?: throw IllegalStateException(s.msgFileOpenFailed)
+							val bytes = vm.ca.getPemBytes() ?: throw IllegalStateException(locCtx.getString(R.string.msg_ca_not_gen))
+							val out = contentResolver.openOutputStream(uri) ?: throw IllegalStateException(locCtx.getString(R.string.msg_file_open_failed))
 							out.use { it.write(bytes) }
-							vm.postMessage(s.msgCaSaved)
+							vm.postMessage(locCtx.getString(R.string.msg_ca_saved))
 						}.onFailure { e ->
-							vm.postMessage("${s.msgSaveFailed}: ${e.message}")
+							vm.postMessage("${locCtx.getString(R.string.msg_save_failed)}: ${e.message}")
 						}
 					}
 				}
@@ -236,14 +251,14 @@ class MainActivity : ComponentActivity() {
 				if (uri != null) {
 					val chosen = pendingExportSections
 					scope.launch(Dispatchers.IO) {
-						val s = vm.currentStrings().sys
+						val locCtx = vm.localizedContext()
 						runCatching {
 							val json = vm.buildBackupJson(chosen)
-							val out = contentResolver.openOutputStream(uri) ?: throw IllegalStateException(s.msgFileOpenFailed)
+							val out = contentResolver.openOutputStream(uri) ?: throw IllegalStateException(locCtx.getString(R.string.msg_file_open_failed))
 							out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-							vm.postMessage(s.msgBackupExported)
+							vm.postMessage(locCtx.getString(R.string.msg_backup_exported))
 						}.onFailure { e ->
-							vm.postMessage("${s.msgExportFailed}: ${e.message}")
+							vm.postMessage("${locCtx.getString(R.string.msg_export_failed)}: ${e.message}")
 						}
 					}
 				}
@@ -254,15 +269,15 @@ class MainActivity : ComponentActivity() {
 			) { uri ->
 				if (uri != null) {
 					scope.launch(Dispatchers.IO) {
-						val s = vm.currentStrings().sys
+						val locCtx = vm.localizedContext()
 						runCatching {
 							val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
 							if (!text.isNullOrBlank())
 								vm.stageBackupImport(text)
 							else
-								vm.postMessage(s.msgFileEmpty)
+								vm.postMessage(locCtx.getString(R.string.msg_file_empty))
 						}.onFailure { e ->
-							vm.postMessage("${s.msgImportError}: ${e.message}")
+							vm.postMessage("${locCtx.getString(R.string.msg_import_error)}: ${e.message}")
 						}
 					}
 				}
@@ -296,8 +311,24 @@ class MainActivity : ComponentActivity() {
 				launchVpnConsentOrStart()
 			}
 
-			val strings = remember(cfg.languageCode) { TranslationManager.resolve(cfg.languageCode) }
-			CompositionLocalProvider(LocalAppStrings provides strings) {
+			val baseConfig = LocalConfiguration.current
+			val localizedResources = remember(cfg.languageCode, baseConfig) {
+				TranslationManager.localizedContext(this@MainActivity, cfg.languageCode).resources
+			}
+			val localizedCtx = remember(this@MainActivity, localizedResources) {
+				LocalizedActivityContext(this@MainActivity, localizedResources)
+			}
+			val layoutDir = remember(cfg.languageCode, baseConfig) {
+				TranslationManager.layoutDirectionForCode(
+					cfg.languageCode,
+					TranslationManager.currentSystemLocale(this@MainActivity),
+				)
+			}
+			CompositionLocalProvider(
+				LocalContext provides localizedCtx,
+				LocalConfiguration provides localizedResources.configuration,
+				LocalLayoutDirection provides layoutDir,
+			) {
 			TrueAdBlockerTheme(
 				accentArgb = cfg.accentArgb,
 				themeMode = cfg.themeMode,
@@ -334,32 +365,38 @@ class MainActivity : ComponentActivity() {
 									unselectedTextColor = unselectedNavCol,
 								)
 
+								val navHomeLabel = stringResource(R.string.nav_home)
+								val navActivityLabel = stringResource(R.string.nav_activity)
+								val navAnalyticsLabel = stringResource(R.string.nav_analytics)
+								val navAdvancedLabel = stringResource(R.string.nav_advanced)
+								val navSettingsLabel = stringResource(R.string.nav_settings)
+
 								NavigationBarItem(
 									selected = selectedTab == 0,
 									onClick = { navigateTo(0) },
-									icon = { Icon(Icons.Default.Shield, contentDescription = strings.main.navHome) },
-									label = { Text(strings.main.navHome, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+									icon = { Icon(Icons.Default.Shield, contentDescription = navHomeLabel) },
+									label = { Text(navHomeLabel, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 1,
 									onClick = { navigateTo(1) },
-									icon = { Icon(Icons.Default.BarChart, contentDescription = strings.main.navActivity) },
-									label = { Text(strings.main.navActivity, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+									icon = { Icon(Icons.Default.BarChart, contentDescription = navActivityLabel) },
+									label = { Text(navActivityLabel, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 2,
 									onClick = { navigateTo(2) },
-									icon = { Icon(Icons.Default.PieChart, contentDescription = strings.main.navAnalytics) },
-									label = { Text(strings.main.navAnalytics, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+									icon = { Icon(Icons.Default.PieChart, contentDescription = navAnalyticsLabel) },
+									label = { Text(navAnalyticsLabel, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 								NavigationBarItem(
 									selected = selectedTab == 3,
 									onClick = { navigateTo(3, AdvancedSubScreen.HUB) },
-									icon = { Icon(Icons.Default.Tune, contentDescription = strings.main.navAdvanced) },
-									label = { Text(strings.main.navAdvanced, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+									icon = { Icon(Icons.Default.Tune, contentDescription = navAdvancedLabel) },
+									label = { Text(navAdvancedLabel, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 								val hasUpdateBadge = updateState is UpdateUiState.Available || updateState is UpdateUiState.ReadyToInstall
@@ -369,13 +406,13 @@ class MainActivity : ComponentActivity() {
 									icon = {
 										if (hasUpdateBadge) {
 											BadgedBox(badge = { Badge(containerColor = accent) }) {
-												Icon(Icons.Default.Settings, contentDescription = strings.main.navSettings)
+												Icon(Icons.Default.Settings, contentDescription = navSettingsLabel)
 											}
 										} else {
-											Icon(Icons.Default.Settings, contentDescription = strings.main.navSettings)
+											Icon(Icons.Default.Settings, contentDescription = navSettingsLabel)
 										}
 									},
-									label = { Text(strings.main.navSettings, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+									label = { Text(navSettingsLabel, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
 									colors = navColors,
 								)
 							}

@@ -16,8 +16,6 @@ import androidx.core.content.FileProvider
 import com.renwixx.trueadblocker.BuildConfig
 import com.renwixx.trueadblocker.MainActivity
 import com.renwixx.trueadblocker.R
-import com.renwixx.trueadblocker.ui.i18n.AppStrings
-import com.renwixx.trueadblocker.ui.i18n.ENGLISH_STRINGS
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -171,7 +169,6 @@ object AppUpdater {
 	fun showUpdateNotification(
 		ctx: Context,
 		info: UpdateInfo,
-		strings: AppStrings = ENGLISH_STRINGS,
 	): Boolean {
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
 			ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -181,10 +178,10 @@ object AppUpdater {
 		val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
 		val channel = NotificationChannel(
 			UPDATE_CHANNEL_ID,
-			strings.sys.notifUpdateChannelName,
+			ctx.getString(R.string.notif_update_channel_name),
 			NotificationManager.IMPORTANCE_DEFAULT,
 		).apply {
-			description = strings.sys.notifUpdateChannelDesc
+			description = ctx.getString(R.string.notif_update_channel_desc)
 			setShowBadge(true)
 		}
 		nm.createNotificationChannel(channel)
@@ -199,11 +196,12 @@ object AppUpdater {
 			PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
 		)
 
-		val title = "${strings.sys.notifUpdateTitle}: v${info.versionName.removePrefix("v")}"
+		val title = "${ctx.getString(R.string.notif_update_title)}: v${info.versionName.removePrefix("v")}"
+		val bodyPrefix = ctx.getString(R.string.notif_update_body)
 		val body = if (info.notes.isNotBlank()) {
-			"${strings.sys.notifUpdateBody} • ${info.notes}"
+			"$bodyPrefix • ${info.notes}"
 		} else {
-			strings.sys.notifUpdateBody
+			bodyPrefix
 		}
 
 		val notif = NotificationCompat.Builder(ctx, UPDATE_CHANNEL_ID)

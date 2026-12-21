@@ -83,7 +83,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.renwixx.trueadblocker.net.HtmlModificationStore
-import com.renwixx.trueadblocker.ui.i18n.tr
 import com.renwixx.trueadblocker.ui.theme.ShieldAmber
 import com.renwixx.trueadblocker.ui.theme.ShieldGreen
 import com.renwixx.trueadblocker.ui.theme.ShieldRed
@@ -92,6 +91,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import com.renwixx.trueadblocker.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 
 private const val PREVIEW_MODE_AFTER = 0
 private const val PREVIEW_MODE_HIGHLIGHT = 1
@@ -131,8 +133,7 @@ fun HttpsModificationInspectorDialog(
 	entry: InspectedEntry,
 	onDismiss: () -> Unit,
 ) {
-	val s = tr()
-	val m = s.main
+	val ctx = LocalContext.current
 	val cfg by vm.config.collectAsState()
 	val accent = MaterialTheme.colorScheme.primary
 	val host = remember(entry.target) {
@@ -471,7 +472,7 @@ fun HttpsModificationInspectorDialog(
 					Spacer(Modifier.width(12.dp))
 					Column(modifier = Modifier.weight(1f)) {
 						Text(
-							text = m.inspectorTitle,
+							text = stringResource(R.string.inspector_title),
 							fontWeight = FontWeight.SemiBold,
 							fontSize = 16.sp,
 							maxLines = 1,
@@ -486,7 +487,7 @@ fun HttpsModificationInspectorDialog(
 						)
 					}
 					IconButton(onClick = onDismiss) {
-						Icon(Icons.Default.Close, contentDescription = m.close, modifier = Modifier.size(20.dp))
+						Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close), modifier = Modifier.size(20.dp))
 					}
 				}
 
@@ -504,7 +505,7 @@ fun HttpsModificationInspectorDialog(
 					Tab(
 						selected = activeTab == 0,
 						onClick = { activeTab = 0 },
-						text = { Text(m.inspectorTabElements, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+						text = { Text(stringResource(R.string.inspector_tab_elements), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
 					)
 					Tab(
 						selected = activeTab == 1,
@@ -512,7 +513,7 @@ fun HttpsModificationInspectorDialog(
 							hasVisitedPreviewTab = true
 							activeTab = 1
 						},
-						text = { Text(m.inspectorTabPreview, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+						text = { Text(stringResource(R.string.inspector_tab_preview), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
 					)
 				}
 
@@ -537,7 +538,7 @@ fun HttpsModificationInspectorDialog(
 										isPickerPreviewHide = false
 										previewMode = PREVIEW_MODE_AFTER
 									},
-									label = { Text(m.inspectorModeAfter, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+									label = { Text(stringResource(R.string.inspector_mode_after), fontSize = 12.sp, maxLines = 1, softWrap = false) },
 									colors = FilterChipDefaults.filterChipColors(
 										selectedContainerColor = ShieldGreen.copy(alpha = 0.2f),
 										selectedLabelColor = ShieldGreen,
@@ -550,7 +551,7 @@ fun HttpsModificationInspectorDialog(
 										isPickerPreviewHide = false
 										previewMode = PREVIEW_MODE_HIGHLIGHT
 									},
-									label = { Text(m.inspectorModeHighlight, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+									label = { Text(stringResource(R.string.inspector_mode_highlight), fontSize = 12.sp, maxLines = 1, softWrap = false) },
 									colors = FilterChipDefaults.filterChipColors(
 										selectedContainerColor = ShieldAmber.copy(alpha = 0.22f),
 										selectedLabelColor = ShieldAmber,
@@ -564,7 +565,7 @@ fun HttpsModificationInspectorDialog(
 										isPickerPreviewHide = false
 										previewMode = PREVIEW_MODE_BEFORE
 									},
-									label = { Text(m.inspectorModeBefore, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+									label = { Text(stringResource(R.string.inspector_mode_before), fontSize = 12.sp, maxLines = 1, softWrap = false) },
 								)
 								FilterChip(
 									selected = previewMode == PREVIEW_MODE_PICK,
@@ -573,7 +574,7 @@ fun HttpsModificationInspectorDialog(
 										previewMode = PREVIEW_MODE_PICK
 									},
 									leadingIcon = { Icon(Icons.Default.TouchApp, contentDescription = null, modifier = Modifier.size(15.dp)) },
-									label = { Text(m.inspectorModePick, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+									label = { Text(stringResource(R.string.inspector_mode_pick), fontSize = 12.sp, maxLines = 1, softWrap = false) },
 									colors = FilterChipDefaults.filterChipColors(
 										selectedContainerColor = accent.copy(alpha = 0.22f),
 										selectedLabelColor = accent,
@@ -608,9 +609,9 @@ fun HttpsModificationInspectorDialog(
 							) {
 								Text(
 									text = if (previewMode == PREVIEW_MODE_PICK) {
-										m.inspectorPickHint
+										stringResource(R.string.inspector_pick_hint)
 									} else {
-										"${matchedRulesOnPage.size} • $totalMatchedElements ${m.inspectorElementsUnit}"
+										"${matchedRulesOnPage.size} • $totalMatchedElements ${stringResource(R.string.inspector_elements_unit)}"
 									},
 									fontSize = 11.5.sp,
 									color = if (previewMode == PREVIEW_MODE_PICK) accent else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -626,7 +627,7 @@ fun HttpsModificationInspectorDialog(
 											},
 											modifier = Modifier.height(30.dp),
 										) {
-											Text(m.inspectorUnblockAll, fontSize = 11.sp, maxLines = 1, softWrap = false)
+											Text(stringResource(R.string.inspector_unblock_all), fontSize = 11.sp, maxLines = 1, softWrap = false)
 										}
 									} else {
 										Button(
@@ -637,7 +638,7 @@ fun HttpsModificationInspectorDialog(
 											},
 											modifier = Modifier.height(30.dp),
 										) {
-											Text(m.inspectorBlockAll, fontSize = 11.sp, maxLines = 1, softWrap = false)
+											Text(stringResource(R.string.inspector_block_all), fontSize = 11.sp, maxLines = 1, softWrap = false)
 										}
 									}
 								}
@@ -664,7 +665,7 @@ fun HttpsModificationInspectorDialog(
 									TextButton(
 										onClick = { vm.setCosmeticSelectorException(host, sel, !isEx) },
 									) {
-										Text(if (isEx) m.inspectorEnableRule else m.inspectorDisableSite, fontSize = 11.5.sp)
+										Text(if (isEx) stringResource(R.string.inspector_enable_rule) else stringResource(R.string.inspector_disable_site), fontSize = 11.5.sp)
 									}
 									IconButton(onClick = { focusedSelector = null }, modifier = Modifier.size(28.dp)) {
 										Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -862,7 +863,7 @@ fun HttpsModificationInspectorDialog(
 												},
 												modifier = Modifier.size(32.dp),
 											) {
-												Icon(Icons.Default.ArrowUpward, contentDescription = m.inspectorPickParent, tint = accent, modifier = Modifier.size(18.dp))
+												Icon(Icons.Default.ArrowUpward, contentDescription = stringResource(R.string.inspector_pick_parent), tint = accent, modifier = Modifier.size(18.dp))
 											}
 										}
 										Button(
@@ -873,7 +874,7 @@ fun HttpsModificationInspectorDialog(
 												val sel = pickerSelectorText.trim()
 												if (sel.isNotEmpty()) {
 													vm.addCustomDomainCosmeticSelector(ruleDomain, sel)
-													vm.postMessage("${m.inspectorRuleAdded} ($ruleDomain): $sel")
+													vm.postMessage("${ctx.getString(R.string.inspector_rule_added)} ($ruleDomain): $sel")
 													pickedInfo = null
 													pickerSelectorText = ""
 													isPickerPreviewHide = false
@@ -883,7 +884,7 @@ fun HttpsModificationInspectorDialog(
 										) {
 											Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
 											Spacer(Modifier.width(4.dp))
-											Text(m.inspectorPickSave, fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+											Text(stringResource(R.string.inspector_pick_save), fontSize = 11.5.sp, maxLines = 1, softWrap = false)
 										}
 										IconButton(
 											onClick = {
@@ -923,7 +924,7 @@ fun HttpsModificationInspectorDialog(
 										FilterChip(
 											selected = isPickerPreviewHide,
 											onClick = { isPickerPreviewHide = !isPickerPreviewHide },
-											label = { Text(m.inspectorPickPreviewHide, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+											label = { Text(stringResource(R.string.inspector_pick_preview_hide), fontSize = 11.sp, maxLines = 1, softWrap = false) },
 										)
 										for (cand in info.candidates) {
 											FilterChip(
@@ -946,7 +947,7 @@ fun HttpsModificationInspectorDialog(
 										value = pickerSelectorText,
 										onValueChange = { pickerSelectorText = it },
 										singleLine = true,
-										placeholder = { Text(m.inspectorAddSelectorHint, fontSize = 12.sp) },
+										placeholder = { Text(stringResource(R.string.inspector_add_selector_hint), fontSize = 12.sp) },
 										modifier = Modifier.fillMaxWidth(),
 									)
 								}
@@ -958,7 +959,7 @@ fun HttpsModificationInspectorDialog(
 							modifier = Modifier.fillMaxSize().padding(28.dp),
 						) {
 							Text(
-								text = m.inspectorNoSnapshot,
+								text = stringResource(R.string.inspector_no_snapshot),
 								fontSize = 13.5.sp,
 								color = MaterialTheme.colorScheme.onSurfaceVariant,
 							)
@@ -986,8 +987,8 @@ fun HttpsModificationInspectorDialog(
 								) {
 									Row(verticalAlignment = Alignment.CenterVertically) {
 										Column(modifier = Modifier.weight(1f)) {
-											Text(m.inspectorSiteCosmetic, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-											Text(m.inspectorSiteCosmeticSub, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+											Text(stringResource(R.string.inspector_site_cosmetic), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+											Text(stringResource(R.string.inspector_site_cosmetic_sub), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 										}
 										Spacer(Modifier.width(10.dp))
 										Switch(
@@ -998,8 +999,8 @@ fun HttpsModificationInspectorDialog(
 									HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
 									Row(verticalAlignment = Alignment.CenterVertically) {
 										Column(modifier = Modifier.weight(1f)) {
-											Text(m.inspectorSiteGeneric, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-											Text(m.inspectorSiteGenericSub, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+											Text(stringResource(R.string.inspector_site_generic), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+											Text(stringResource(R.string.inspector_site_generic_sub), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 										}
 										Spacer(Modifier.width(10.dp))
 										Switch(
@@ -1011,8 +1012,8 @@ fun HttpsModificationInspectorDialog(
 									HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
 									Row(verticalAlignment = Alignment.CenterVertically) {
 										Column(modifier = Modifier.weight(1f)) {
-											Text(m.inspectorSiteTrackParams, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-											Text(m.inspectorSiteTrackParamsSub, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+											Text(stringResource(R.string.inspector_site_track_params), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+											Text(stringResource(R.string.inspector_site_track_params_sub), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 										}
 										Spacer(Modifier.width(10.dp))
 										Switch(
@@ -1037,7 +1038,7 @@ fun HttpsModificationInspectorDialog(
 											.padding(12.dp),
 										verticalArrangement = Arrangement.spacedBy(8.dp),
 									) {
-										Text(m.inspectorRemovedParams, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = ShieldAmber)
+										Text(stringResource(R.string.inspector_removed_params), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = ShieldAmber)
 										for ((idx, pair) in paramRows.withIndex()) {
 											val paramName = pair.key
 											val origVal = pair.value
@@ -1061,7 +1062,7 @@ fun HttpsModificationInspectorDialog(
 														)
 														if (origVal != null) {
 															Text(
-																text = "${m.inspectorOriginalValue}: ${origVal.ifEmpty { m.inspectorEmptyValue }}",
+																text = "${stringResource(R.string.inspector_original_value)}: ${origVal.ifEmpty { stringResource(R.string.inspector_empty_value) }}",
 																fontSize = 11.5.sp,
 																fontFamily = FontFamily.Monospace,
 																color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1071,7 +1072,7 @@ fun HttpsModificationInspectorDialog(
 														}
 														if (isExGlobal || isExSite) {
 															Text(
-																text = if (isExGlobal) m.inspectorDisabledGlobal else m.inspectorDisabledSite,
+																text = if (isExGlobal) stringResource(R.string.inspector_disabled_global) else stringResource(R.string.inspector_disabled_site),
 																fontSize = 10.5.sp,
 																color = ShieldGreen,
 															)
@@ -1098,7 +1099,7 @@ fun HttpsModificationInspectorDialog(
 														onClick = { vm.setTrackParamException("*", paramName, !isExGlobal) },
 													) {
 														Text(
-															text = if (isExGlobal) m.inspectorEnableGlobal else m.inspectorDisableGlobal,
+															text = if (isExGlobal) stringResource(R.string.inspector_enable_global) else stringResource(R.string.inspector_disable_global),
 															fontSize = 11.sp,
 														)
 													}
@@ -1118,7 +1119,7 @@ fun HttpsModificationInspectorDialog(
 									OutlinedTextField(
 										value = newSelectorInput,
 										onValueChange = { newSelectorInput = it },
-										placeholder = { Text(m.inspectorAddSelectorHint, fontSize = 12.5.sp) },
+										placeholder = { Text(stringResource(R.string.inspector_add_selector_hint), fontSize = 12.5.sp) },
 										singleLine = true,
 										modifier = Modifier.weight(1f),
 									)
@@ -1127,7 +1128,7 @@ fun HttpsModificationInspectorDialog(
 											val clean = newSelectorInput.trim()
 											if (clean.isNotEmpty()) {
 												vm.addCustomDomainCosmeticSelector(ruleDomain, clean)
-												vm.postMessage("${m.inspectorRuleAdded} ($ruleDomain): $clean")
+												vm.postMessage("${ctx.getString(R.string.inspector_rule_added)} ($ruleDomain): $clean")
 												newSelectorInput = ""
 											}
 										},
@@ -1147,7 +1148,7 @@ fun HttpsModificationInspectorDialog(
 											onClick = { vm.setCosmeticSelectorsExceptionBulk(host, matchedRulesOnPage, isExcluded = true) },
 											modifier = Modifier.weight(1f),
 										) {
-											Text(m.inspectorUnblockAll, fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+											Text(stringResource(R.string.inspector_unblock_all), fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
 										}
 										Button(
 											onClick = {
@@ -1157,7 +1158,7 @@ fun HttpsModificationInspectorDialog(
 											},
 											modifier = Modifier.weight(1f),
 										) {
-											Text(m.inspectorBlockAll, fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+											Text(stringResource(R.string.inspector_block_all), fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
 										}
 									}
 								}
@@ -1168,7 +1169,7 @@ fun HttpsModificationInspectorDialog(
 									OutlinedTextField(
 										value = searchQuery,
 										onValueChange = { searchQuery = it },
-										placeholder = { Text(m.inspectorSearchHint, fontSize = 12.5.sp) },
+										placeholder = { Text(stringResource(R.string.inspector_search_hint), fontSize = 12.5.sp) },
 										singleLine = true,
 										modifier = Modifier.fillMaxWidth(),
 									)
@@ -1178,7 +1179,7 @@ fun HttpsModificationInspectorDialog(
 							if (selectorRows.isEmpty()) {
 								item {
 									Text(
-										text = m.inspectorEmptySelectors,
+										text = stringResource(R.string.inspector_empty_selectors),
 										fontSize = 13.sp,
 										color = MaterialTheme.colorScheme.onSurfaceVariant,
 										modifier = Modifier.padding(vertical = 16.dp),
@@ -1220,17 +1221,17 @@ fun HttpsModificationInspectorDialog(
 												val meta = buildString {
 													append(
 														when {
-															row.isCustom -> m.inspectorTagCustom
-															row.isDomainRule -> m.inspectorTagSite
-															else -> m.inspectorTagGeneric
+															row.isCustom -> ctx.getString(R.string.inspector_tag_custom)
+															row.isDomainRule -> ctx.getString(R.string.inspector_tag_site)
+															else -> ctx.getString(R.string.inspector_tag_generic)
 														}
 													)
 													if (row.domHit != null && row.domHit.count > 0)
-														append(" • ${row.domHit.count} ${m.inspectorElementsUnit}")
+														append(" • ${row.domHit.count} ${ctx.getString(R.string.inspector_elements_unit)}")
 													if (row.isExcludedGlobally)
-														append(" • ${m.inspectorDisabledGlobal}")
+														append(" • ${ctx.getString(R.string.inspector_disabled_global)}")
 													else if (row.isExcludedOnSite)
-														append(" • ${m.inspectorDisabledSite}")
+														append(" • ${ctx.getString(R.string.inspector_disabled_site)}")
 												}
 												Text(
 													text = meta,
@@ -1258,7 +1259,7 @@ fun HttpsModificationInspectorDialog(
 												) {
 													Icon(
 														Icons.Default.Visibility,
-														contentDescription = m.inspectorModeHighlight,
+														contentDescription = ctx.getString(R.string.inspector_mode_highlight),
 														tint = ShieldAmber,
 														modifier = Modifier.size(19.dp),
 													)
@@ -1299,7 +1300,7 @@ fun HttpsModificationInspectorDialog(
 													onClick = { vm.setCosmeticSelectorException("*", row.selector, !row.isExcludedGlobally) },
 												) {
 													Text(
-														text = if (row.isExcludedGlobally) m.inspectorEnableGlobal else m.inspectorDisableGlobal,
+														text = if (row.isExcludedGlobally) ctx.getString(R.string.inspector_enable_global) else ctx.getString(R.string.inspector_disable_global),
 														fontSize = 11.sp,
 													)
 												}
