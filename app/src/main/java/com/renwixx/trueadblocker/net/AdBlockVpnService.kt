@@ -102,7 +102,10 @@ class AdBlockVpnService : VpnService() {
 	private var _isOnMobile = false
 
 	@Volatile
-	private var _lastStats = NotificationStats()
+	private var _lastStats = _cachedStats
+
+	@Volatile
+	private var _wasRevokedOrDenied = false
 
 	private val _dnsCache = LruCache<String, CachedDns>(2048)
 	private val _sessionBlocked = AtomicLong(0L)
@@ -131,6 +134,12 @@ class AdBlockVpnService : VpnService() {
 		val act = intent?.action
 		if (act == ACTION_STOP) {
 			requestStop()
+			return START_NOT_STICKY
+		}
+
+		// If another VPN took over while stopped, Android revoked our VPN consent; recover cleanly instead of running a zombie service
+		if (runCatching { VpnService.prepare(this) != null }.getOrDefault(false)) {
+			handleMissingVpnConsent()
 			return START_NOT_STICKY
 		}
 
@@ -168,11 +177,12 @@ class AdBlockVpnService : VpnService() {
 	}
 
 	override fun onRevoke() {
+		_wasRevokedOrDenied = true
 		cancelSnoozeAlarmAndTicker()
 		BlockerApp.instance.prefs.update { it.copy(isVpnDesired = false, snoozeUntilMs = 0L) }
 		teardownAll()
 		runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-		showStoppedNotification(this, _lastStats)
+		showStoppedNotification(this, _lastStats, isForceOpenActivity = true)
 		stopSelf()
 		super.onRevoke()
 	}
@@ -182,7 +192,7 @@ class AdBlockVpnService : VpnService() {
 		unregisterTransportWatcher()
 		teardownAll()
 		runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-		showStoppedNotification(this, _lastStats)
+		showStoppedNotification(this, _lastStats, isForceOpenActivity = _wasRevokedOrDenied)
 		instance = null
 		_scope.cancel()
 		super.onDestroy()
@@ -336,6 +346,7 @@ class AdBlockVpnService : VpnService() {
 		if (_statsWatchJob == null) {
 			val db = BlockerApp.instance.db
 			_statsWatchJob = _scope.launch {
+				var isFirstEmit = true
 				combine(
 					db.trafficDao().observeTotalsEntity(),
 					db.trackerParamDao().observeTotalRemoved(),
@@ -350,7 +361,9 @@ class AdBlockVpnService : VpnService() {
 					.distinctUntilChanged()
 					.collect { stats ->
 						_lastStats = stats
-						maybeRefreshActiveNotification(isForce = false)
+						_cachedStats = stats
+						maybeRefreshActiveNotification(isForce = isFirstEmit)
+						isFirstEmit = false
 					}
 			}
 		}
@@ -625,8 +638,7 @@ class AdBlockVpnService : VpnService() {
 		// Establish new TUN interface BEFORE closing the old descriptor so kernel switches routes atomically without an unencrypted leak gap
 		val newPfd = runCatching { builder.establish() }.getOrNull()
 		if (newPfd == null) {
-			stopTunnelOnly()
-			_runtime.value = VpnRuntimeState(isRunning = false)
+			handleMissingVpnConsent()
 			return
 		}
 
@@ -1006,6 +1018,24 @@ class AdBlockVpnService : VpnService() {
 		stopSelf()
 	}
 
+	private fun handleMissingVpnConsent() {
+		_wasRevokedOrDenied = true
+		cancelSnoozeAlarmAndTicker()
+		BlockerApp.instance.prefs.update { it.copy(isVpnDesired = false, snoozeUntilMs = 0L) }
+		teardownAll()
+		runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+		showStoppedNotification(this, _lastStats, isForceOpenActivity = true)
+		runCatching {
+			startActivity(
+				Intent(this, MainActivity::class.java).apply {
+					flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+					putExtra(MainActivity.EXTRA_START_VPN, true)
+				}
+			)
+		}
+		stopSelf()
+	}
+
 	@Synchronized
 	private fun teardownAll() {
 		_configWatchJob?.cancel()
@@ -1116,6 +1146,9 @@ class AdBlockVpnService : VpnService() {
 		var instance: AdBlockVpnService? = null
 			private set
 
+		@Volatile
+		private var _cachedStats = NotificationStats()
+
 		private val _runtime = MutableStateFlow(VpnRuntimeState())
 		val runtime: StateFlow<VpnRuntimeState> = _runtime.asStateFlow()
 
@@ -1141,12 +1174,17 @@ class AdBlockVpnService : VpnService() {
 			ctx.stopService(Intent(ctx, AdBlockVpnService::class.java))
 		}
 
-		fun showStoppedNotification(ctx: Context, stats: NotificationStats = NotificationStats()) {
+		fun showStoppedNotification(
+			ctx: Context,
+			stats: NotificationStats = _cachedStats,
+			isForceOpenActivity: Boolean = false,
+		) {
 			ensureNotificationChannel(ctx)
 			val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
 			val s = currentStrings()
 			val openIntent = buildOpenAppPendingIntent(ctx)
-			val startActionIntent = if (runCatching { VpnService.prepare(ctx) == null }.getOrDefault(false)) {
+			val isConsentReady = !isForceOpenActivity && runCatching { VpnService.prepare(ctx) == null }.getOrDefault(false)
+			val startActionIntent = if (isConsentReady) {
 				PendingIntent.getForegroundService(
 					ctx,
 					4,
@@ -1154,9 +1192,18 @@ class AdBlockVpnService : VpnService() {
 					PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
 				)
 			} else {
-				openIntent
+				PendingIntent.getActivity(
+					ctx,
+					5,
+					Intent(ctx, MainActivity::class.java).apply {
+						flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+						putExtra(MainActivity.EXTRA_START_VPN, true)
+					},
+					PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+				)
 			}
-			val text = formatPausedOrSnoozedText(s.sys.notifFilteringStopped, stats, s)
+			val effectiveStats = if (stats.totalRequests > 0L || stats.totalBlocked > 0L) stats else _cachedStats
+			val text = formatPausedOrSnoozedText(s.sys.notifFilteringStopped, effectiveStats, s)
 			val notif = NotificationCompat.Builder(ctx, CHANNEL_ID)
 				.setSmallIcon(android.R.drawable.ic_secure)
 				.setContentTitle("TrueBlock · ${s.sys.notifStopped}")

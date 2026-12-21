@@ -114,6 +114,38 @@ class AdBlockVpnServiceStopTest {
 		assertTrue(shadowOf(service).isStoppedBySelf)
 	}
 
+	@Test
+	fun startAfterRevokeOrNullEstablishDoesNotStayZombieActiveAndOpensConsentActivity() {
+		val app = ApplicationProvider.getApplicationContext<BlockerApp>()
+		val startIntent = Intent(app, AdBlockVpnService::class.java).apply {
+			action = AdBlockVpnService.ACTION_START
+		}
+		val controller = Robolectric.buildService(AdBlockVpnService::class.java, startIntent).create()
+		val service = controller.get()
+
+		// In Robolectric VpnService.Builder.establish() returns null (same as when another VPN revoked consent)
+		controller.startCommand(0, 1)
+
+		assertFalse(AdBlockVpnService.runtime.value.isRunning)
+		assertFalse(app.prefs.state.value.isVpnDesired)
+		assertTrue(shadowOf(service).isStoppedBySelf)
+
+		val nm = app.getSystemService(NotificationManager::class.java)
+		val notif = shadowOf(nm).getNotification(AdBlockVpnService.NOTIF_ID)
+		assertNotNull(notif)
+		assertEquals("TrueBlock · Stopped", notif.extras.getString(Notification.EXTRA_TITLE))
+
+		val startAction = notif.actions?.firstOrNull { it.title == "Start" }
+		assertNotNull(startAction)
+		val pendingShadow = shadowOf(startAction!!.actionIntent)
+		assertTrue(pendingShadow.isActivityIntent)
+		assertTrue(pendingShadow.savedIntent.getBooleanExtra(com.renwixx.trueadblocker.MainActivity.EXTRA_START_VPN, false))
+
+		val startedActivity = shadowOf(service).nextStartedActivity
+		assertNotNull(startedActivity)
+		assertTrue(startedActivity.getBooleanExtra(com.renwixx.trueadblocker.MainActivity.EXTRA_START_VPN, false))
+	}
+
 	@Suppress("UNCHECKED_CAST")
 	private fun setRuntimeState(state: VpnRuntimeState) {
 		val field = AdBlockVpnService::class.java.getDeclaredField("_runtime")

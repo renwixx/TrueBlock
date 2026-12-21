@@ -90,6 +90,7 @@ private data class NavDestination(
 
 class MainActivity : ComponentActivity() {
 	private val _pendingOpenTab = mutableStateOf<Int?>(null)
+	private val _pendingStartVpn = mutableStateOf(false)
 
 	override fun onNewIntent(intent: Intent) {
 		super.onNewIntent(intent)
@@ -97,6 +98,8 @@ class MainActivity : ComponentActivity() {
 		val requested = intent.getIntExtra(EXTRA_OPEN_TAB, -1)
 		if (requested in 0..4)
 			_pendingOpenTab.value = requested
+		if (intent.getBooleanExtra(EXTRA_START_VPN, false))
+			_pendingStartVpn.value = true
 	}
 
 	override fun onCreate(savedInstanceState: Bundle?) {
@@ -109,6 +112,8 @@ class MainActivity : ComponentActivity() {
 		val initialTab = intent?.getIntExtra(EXTRA_OPEN_TAB, -1) ?: -1
 		if (initialTab in 0..4)
 			_pendingOpenTab.value = initialTab
+		if (intent?.getBooleanExtra(EXTRA_START_VPN, false) == true)
+			_pendingStartVpn.value = true
 
 		setContent {
 			val vm: MainViewModel = viewModel()
@@ -187,6 +192,14 @@ class MainActivity : ComponentActivity() {
 					vpnPrepareLauncher.launch(prepIntent)
 				else
 					AdBlockVpnService.start(this@MainActivity)
+			}
+
+			val pendingStart = _pendingStartVpn.value
+			LaunchedEffect(pendingStart) {
+				if (pendingStart) {
+					_pendingStartVpn.value = false
+					launchVpnConsentOrStart()
+				}
 			}
 
 			val notifLauncher = rememberLauncherForActivityResult(
@@ -504,5 +517,6 @@ class MainActivity : ComponentActivity() {
 
 	companion object {
 		const val EXTRA_OPEN_TAB = "extra_open_tab"
+		const val EXTRA_START_VPN = "extra_start_vpn"
 	}
 }
