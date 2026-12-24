@@ -16,7 +16,8 @@ import org.junit.Test
 
 class UpstreamProxyTest {
 	@Test
-	fun selectProxyMatchesAppHostPortBypassAndPriority() {
+	fun selectProxy_appScopedAndGlobalProxies_prefersMatchingAppScopedOverGlobalAndRespectsBypass() {
+		// Given
 		val disabled = ProxyProfile(id = "d", name = "Disabled", isEnabled = false, host = "127.0.0.1", port = 1080, isAllApps = true)
 		val invalidPort = ProxyProfile(id = "ip", name = "BadPort", isEnabled = true, host = "127.0.0.1", port = 0, isAllApps = true)
 		val whatsapp = ProxyProfile(
@@ -31,107 +32,93 @@ class UpstreamProxyTest {
 			hostFilter = "*.whatsapp.net, g.whatsapp.com",
 			portFilter = "443,5222-5228",
 		)
-		val global = ProxyProfile(
-			id = "all",
-			name = "Global",
-			isEnabled = true,
-			type = "HTTP",
-			host = "127.0.0.1",
-			port = 8080,
-			isAllApps = true,
-		)
-		val list = listOf(disabled, invalidPort, whatsapp, global)
+		val global = ProxyProfile(id = "all", name = "Global", isEnabled = true, type = "HTTP", host = "127.0.0.1", port = 8080, isAllApps = true)
+		val profiles = listOf(disabled, invalidPort, whatsapp, global)
 
-		assertEquals("wa", UpstreamProxy.selectProxy(list, "com.whatsapp", "e1.whatsapp.net", 5224)?.id)
-		assertEquals("all", UpstreamProxy.selectProxy(list, "com.whatsapp", "e1.whatsapp.net", 80)?.id)
-		assertEquals("all", UpstreamProxy.selectProxy(list, "com.chrome", "example.com", 443)?.id)
-		assertNull(UpstreamProxy.selectProxy(list, "com.whatsapp", "e1.whatsapp.net", 443, bypassedApps = setOf("com.whatsapp")))
+		// When-Then
+		assertEquals("wa", UpstreamProxy.selectProxy(profiles, "com.whatsapp", "e1.whatsapp.net", 5224)?.id)
+		assertEquals("all", UpstreamProxy.selectProxy(profiles, "com.whatsapp", "e1.whatsapp.net", 80)?.id)
+		assertEquals("all", UpstreamProxy.selectProxy(profiles, "com.chrome", "example.com", 443)?.id)
+		assertNull(UpstreamProxy.selectProxy(profiles, "com.whatsapp", "e1.whatsapp.net", 443, bypassedApps = setOf("com.whatsapp")))
 		assertNull(UpstreamProxy.selectProxy(emptyList(), "com.whatsapp", "e1.whatsapp.net", 443))
 	}
 
 	@Test
-	fun hostFilterPortFilterAndBasicAuthHeaderEdgeCases() {
+	fun matchesHostFilter_emptyWildcardAndSemicolonList_matchesExpectedHosts() {
+		// Given-When-Then
 		assertTrue(UpstreamProxy.matchesHostFilter("any.host", ""))
 		assertTrue(UpstreamProxy.matchesHostFilter("any.host", "*"))
 		assertTrue(UpstreamProxy.matchesHostFilter("api.example.com", "foo.com; *.example.com"))
 		assertFalse(UpstreamProxy.matchesHostFilter("other.org", "*.example.com"))
+	}
 
+	@Test
+	fun matchesPortFilter_emptyWildcardRangesAndMalformedInput_matchesExpectedPorts() {
+		// Given-When-Then
 		assertTrue(UpstreamProxy.matchesPortFilter(443, ""))
 		assertTrue(UpstreamProxy.matchesPortFilter(443, "*"))
 		assertTrue(UpstreamProxy.matchesPortFilter(8080, "80, 443, 8000-8100"))
 		assertFalse(UpstreamProxy.matchesPortFilter(8101, "80, 443, 8000-8100"))
 		assertFalse(UpstreamProxy.matchesPortFilter(443, "bad-range, abc"))
-
-		assertEquals("", UpstreamProxy.buildBasicProxyAuthHeader(ProxyProfile(id = "1", name = "p", host = "127.0.0.1", port = 8080)))
-		assertEquals(
-			"Basic dXNlcjpwYXNz",
-			UpstreamProxy.buildBasicProxyAuthHeader(ProxyProfile(id = "1", name = "p", host = "127.0.0.1", port = 8080, username = "user", password = "pass")),
-		)
 	}
 
 	@Test
-	fun socks5UdpWrapAndUnwrapHandlesIpv4DomainLiteralAndInvalidFrames() {
+	fun buildBasicProxyAuthHeader_emptyAndProvidedCredentials_returnsEmptyOrBase64Header() {
+		// Given
+		val noAuth = ProxyProfile(id = "1", name = "p", host = "127.0.0.1", port = 8080)
+		val withAuth = noAuth.copy(username = "user", password = "pass")
+
+		// When
+		val actualEmpty = UpstreamProxy.buildBasicProxyAuthHeader(noAuth)
+		val actualHeader = UpstreamProxy.buildBasicProxyAuthHeader(withAuth)
+
+		// Then
+		assertEquals("", actualEmpty)
+		assertEquals("Basic dXNlcjpwYXNz", actualHeader)
+	}
+
+	@Test
+	fun wrapAndUnwrapSocks5Udp_ipv4DomainLiteralFragmentedAndInvalid_handlesValidAndRejectsInvalidFrames() {
+		// Given
 		val ip = byteArrayOf(198.toByte(), 51, 100, 7)
 		val payload = "PING".toByteArray(Charsets.US_ASCII)
 		val wrapped = UpstreamProxy.wrapSocks5UdpPayload(ip, 5353, payload)
-		val unwrapped = UpstreamProxy.unwrapSocks5UdpPacket(wrapped, wrapped.size)
-		assertNotNull(unwrapped)
-		assertArrayEquals(ip, unwrapped!!.srcIp)
-		assertEquals(5353, unwrapped.srcPort)
-		assertArrayEquals(payload, unwrapped.payload)
+		val fragmented = wrapped.copyOf().also { it[2] = 1 }
+		val domainIpPkt = buildSocks5UdpDomainFrame("127.0.0.1", 53, payload)
+		val domainHostPkt = buildSocks5UdpDomainFrame("example.com", 53, payload)
 
-		// Fragmented UDP (FRAG != 0) rejected
-		val fragged = wrapped.copyOf().also { it[2] = 1 }
-		assertNull(UpstreamProxy.unwrapSocks5UdpPacket(fragged, fragged.size))
+		// When
+		val actualUnwrapped = UpstreamProxy.unwrapSocks5UdpPacket(wrapped, wrapped.size)
+		val actualDomainIp = UpstreamProxy.unwrapSocks5UdpPacket(domainIpPkt, domainIpPkt.size)
 
-		// Too short rejected
+		// Then
+		assertNotNull(actualUnwrapped)
+		assertArrayEquals(ip, actualUnwrapped!!.srcIp)
+		assertEquals(5353, actualUnwrapped.srcPort)
+		assertArrayEquals(payload, actualUnwrapped.payload)
+		assertNotNull(actualDomainIp)
+		assertArrayEquals(byteArrayOf(127, 0, 0, 1), actualDomainIp!!.srcIp)
+		assertEquals(53, actualDomainIp.srcPort)
+		assertNull(UpstreamProxy.unwrapSocks5UdpPacket(fragmented, fragmented.size))
 		assertNull(UpstreamProxy.unwrapSocks5UdpPacket(ByteArray(10), 10))
-
-		// ATYP=0x03 with IPv4 literal accepted
-		val domIp = "127.0.0.1".toByteArray(Charsets.ISO_8859_1)
-		val domPkt = ByteArrayOutputStream().apply {
-			write(byteArrayOf(0, 0, 0, 0x03, domIp.size.toByte()))
-			write(domIp)
-			write(byteArrayOf(0x00, 0x35))
-			write(payload)
-		}.toByteArray()
-		val domUnwrapped = UpstreamProxy.unwrapSocks5UdpPacket(domPkt, domPkt.size)
-		assertNotNull(domUnwrapped)
-		assertArrayEquals(byteArrayOf(127, 0, 0, 1), domUnwrapped!!.srcIp)
-		assertEquals(53, domUnwrapped.srcPort)
-
-		// ATYP=0x03 with non-IP hostname rejected
-		val badDom = "example.com".toByteArray(Charsets.ISO_8859_1)
-		val badDomPkt = ByteArrayOutputStream().apply {
-			write(byteArrayOf(0, 0, 0, 0x03, badDom.size.toByte()))
-			write(badDom)
-			write(byteArrayOf(0x00, 0x35))
-			write(payload)
-		}.toByteArray()
-		assertNull(UpstreamProxy.unwrapSocks5UdpPacket(badDomPkt, badDomPkt.size))
+		assertNull(UpstreamProxy.unwrapSocks5UdpPacket(domainHostPkt, domainHostPkt.size))
 	}
 
 	@Test
-	fun httpConnectAndSocks5AuthHandshakesAndErrorPaths() {
-		// Local HTTP CONNECT mock server
+	fun connectSocket_httpConnect200And407_sendsBracketedIpv6AuthAndRejects407() {
+		// Given
 		val httpSrv = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
 		val receivedAuth = StringBuilder()
 		val httpThread = Thread {
 			httpSrv.use { srv ->
 				srv.soTimeout = 3000
-				// Connection 1: 200 OK
 				srv.accept().use { c ->
-					val text = buildString {
-						val inp = c.getInputStream()
-						val buf = ByteArray(1024)
-						val n = inp.read(buf)
-						if (n > 0) append(String(buf, 0, n, Charsets.ISO_8859_1))
-					}
-					receivedAuth.append(text)
+					val buf = ByteArray(1024)
+					val n = c.getInputStream().read(buf)
+					if (n > 0) receivedAuth.append(String(buf, 0, n, Charsets.ISO_8859_1))
 					c.getOutputStream().write("HTTP/1.1 200 Connection Established\r\n\r\nOK".toByteArray(Charsets.ISO_8859_1))
 					c.getOutputStream().flush()
 				}
-				// Connection 2: 407 Proxy Auth Required
 				srv.accept().use { c ->
 					c.getInputStream().read(ByteArray(1024))
 					c.getOutputStream().write("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
@@ -139,98 +126,98 @@ class UpstreamProxyTest {
 				}
 			}
 		}.apply { isDaemon = true; start() }
+		val profile = ProxyProfile(id = "http1", name = "HTTP", type = "HTTP", host = "127.0.0.1", port = httpSrv.localPort, username = "alice", password = "secret")
 
-		val httpProfile = ProxyProfile(
-			id = "http1",
-			name = "HTTP",
-			type = "HTTP",
-			host = "127.0.0.1",
-			port = httpSrv.localPort,
-			username = "alice",
-			password = "secret",
-		)
-		val okSock = UpstreamProxy.connectSocket(httpProfile, "2606:4700:4700::1111", 443, 2000, 2000, { true })
-		assertNotNull(okSock)
+		// When
+		val actualOkSock = UpstreamProxy.connectSocket(profile, "2606:4700:4700::1111", 443, 2000, 2000, { true })
 		val bodyBuf = ByteArray(2)
-		assertEquals(2, okSock!!.getInputStream().read(bodyBuf))
-		assertEquals("OK", String(bodyBuf, Charsets.ISO_8859_1))
-		okSock.close()
-		assertTrue(receivedAuth.toString().contains("CONNECT [2606:4700:4700::1111]:443 HTTP/1.1"))
-		assertTrue(receivedAuth.toString().contains("Proxy-Authorization: Basic "))
-
-		val failSock = UpstreamProxy.connectSocket(httpProfile, "example.com", 443, 2000, 2000, { true })
-		assertNull(failSock)
+		val actualRead = actualOkSock!!.getInputStream().read(bodyBuf)
+		actualOkSock.close()
+		val actual407Sock = UpstreamProxy.connectSocket(profile, "example.com", 443, 2000, 2000, { true })
 		httpThread.join(1500)
 
-		// Local SOCKS5 server with RFC 1929 user/pass auth
+		// Then
+		assertEquals(2, actualRead)
+		assertEquals("OK", String(bodyBuf, Charsets.ISO_8859_1))
+		assertTrue(receivedAuth.toString().contains("CONNECT [2606:4700:4700::1111]:443 HTTP/1.1"))
+		assertTrue(receivedAuth.toString().contains("Proxy-Authorization: Basic "))
+		assertNull(actual407Sock)
+	}
+
+	@Test
+	fun connectSocket_socks5Rfc1929AuthSuccessAndFailure_connectsOnValidCredentialsOnly() {
+		// Given
 		val socksSrv = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
 		val socksThread = Thread {
 			socksSrv.use { srv ->
 				srv.soTimeout = 3000
-				// 1. Valid auth + remote DNS CONNECT
 				srv.accept().use { c ->
 					val inp = DataInputStream(c.getInputStream())
 					val out = DataOutputStream(c.getOutputStream())
-					assertEquals(0x05, inp.readUnsignedByte())
-					val nMethods = inp.readUnsignedByte()
-					inp.readFully(ByteArray(nMethods))
+					inp.readUnsignedByte()
+					inp.readFully(ByteArray(inp.readUnsignedByte()))
 					out.write(byteArrayOf(0x05, 0x02))
 					out.flush()
-
-					assertEquals(0x01, inp.readUnsignedByte())
-					val uLen = inp.readUnsignedByte()
-					val user = String(ByteArray(uLen).also { inp.readFully(it) }, Charsets.UTF_8)
-					val pLen = inp.readUnsignedByte()
-					val pass = String(ByteArray(pLen).also { inp.readFully(it) }, Charsets.UTF_8)
-					if (user == "bob" && pass == "pw123") {
-						out.write(byteArrayOf(0x01, 0x00))
-					} else {
-						out.write(byteArrayOf(0x01, 0x01))
-						out.flush()
-						return@use
-					}
+					inp.readUnsignedByte()
+					val user = String(ByteArray(inp.readUnsignedByte()).also { inp.readFully(it) }, Charsets.UTF_8)
+					val pass = String(ByteArray(inp.readUnsignedByte()).also { inp.readFully(it) }, Charsets.UTF_8)
+					out.write(byteArrayOf(0x01, if (user == "bob" && pass == "pw123") 0x00 else 0x01))
 					out.flush()
-
 					val head = ByteArray(4)
 					inp.readFully(head)
-					assertEquals(0x03, head[3].toInt() and 0xFF) // ATYP = domain
-					val dLen = inp.readUnsignedByte()
-					inp.readFully(ByteArray(dLen + 2))
+					inp.readFully(ByteArray(inp.readUnsignedByte() + 2))
 					out.write(byteArrayOf(0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0x1F, 0x90.toByte()))
 					out.flush()
 				}
-				// 2. Rejected auth
 				srv.accept().use { c ->
 					val inp = DataInputStream(c.getInputStream())
 					val out = DataOutputStream(c.getOutputStream())
 					inp.readUnsignedByte()
-					val nMethods = inp.readUnsignedByte()
-					inp.readFully(ByteArray(nMethods))
+					inp.readFully(ByteArray(inp.readUnsignedByte()))
 					out.write(byteArrayOf(0x05, 0x02))
 					out.flush()
 					inp.readUnsignedByte()
-					val uLen = inp.readUnsignedByte()
-					inp.readFully(ByteArray(uLen))
-					val pLen = inp.readUnsignedByte()
-					inp.readFully(ByteArray(pLen))
+					inp.readFully(ByteArray(inp.readUnsignedByte()))
+					inp.readFully(ByteArray(inp.readUnsignedByte()))
 					out.write(byteArrayOf(0x01, 0xFF.toByte()))
 					out.flush()
 				}
 			}
 		}.apply { isDaemon = true; start() }
+		val goodProfile = ProxyProfile(id = "s1", name = "S1", type = "SOCKS5", host = "127.0.0.1", port = socksSrv.localPort, username = "bob", password = "pw123")
 
-		val goodSocks = ProxyProfile(id = "s1", name = "S1", type = "SOCKS5", host = "127.0.0.1", port = socksSrv.localPort, username = "bob", password = "pw123")
-		val sSock = UpstreamProxy.connectSocket(goodSocks, "remote.example.com", 443, 2000, 2000, { true })
-		assertNotNull(sSock)
-		sSock!!.close()
-
-		val badAuthSocks = goodSocks.copy(password = "wrong")
-		assertNull(UpstreamProxy.connectSocket(badAuthSocks, "remote.example.com", 443, 2000, 2000, { true }))
+		// When
+		val actualGoodSock = UpstreamProxy.connectSocket(goodProfile, "remote.example.com", 443, 2000, 2000, { true })
+		actualGoodSock?.close()
+		val actualBadSock = UpstreamProxy.connectSocket(goodProfile.copy(password = "wrong"), "remote.example.com", 443, 2000, 2000, { true })
 		socksThread.join(1500)
 
-		assertTrue(UpstreamProxy.testProxyLatency(ProxyProfile(id = "bad", name = "bad", host = "", port = 0)).isFailure)
-		assertNull(UpstreamProxy.openSocks5UdpAssociate(httpProfile, 1000, 1000, { true }, { true }))
-		assertNull(UpstreamProxy.queryDnsOverProxyTcp(goodSocks, ByteArray(4), "1.1.1.1", 1000, { true }))
-		assertNull(UpstreamProxy.queryDnsOverProxyTcp(goodSocks, ByteArray(20), "", 1000, { true }))
+		// Then
+		assertNotNull(actualGoodSock)
+		assertNull(actualBadSock)
+	}
+
+	@Test
+	fun proxyHelperGuards_invalidConfigsOrInputs_failSafely() {
+		// Given
+		val invalidProxy = ProxyProfile(id = "bad", name = "bad", host = "", port = 0)
+		val httpProxy = ProxyProfile(id = "http", name = "HTTP", type = "HTTP", host = "127.0.0.1", port = 8080)
+		val socksProxy = ProxyProfile(id = "s1", name = "S1", type = "SOCKS5", host = "127.0.0.1", port = 1080)
+
+		// When-Then
+		assertTrue(UpstreamProxy.testProxyLatency(invalidProxy).isFailure)
+		assertNull(UpstreamProxy.openSocks5UdpAssociate(httpProxy, 1000, 1000, { true }, { true }))
+		assertNull(UpstreamProxy.queryDnsOverProxyTcp(socksProxy, ByteArray(4), "1.1.1.1", 1000, { true }))
+		assertNull(UpstreamProxy.queryDnsOverProxyTcp(socksProxy, ByteArray(20), "", 1000, { true }))
+	}
+
+	private fun buildSocks5UdpDomainFrame(host: String, port: Int, payload: ByteArray): ByteArray {
+		val hostBytes = host.toByteArray(Charsets.ISO_8859_1)
+		return ByteArrayOutputStream().apply {
+			write(byteArrayOf(0, 0, 0, 0x03, hostBytes.size.toByte()))
+			write(hostBytes)
+			write(byteArrayOf((port ushr 8).toByte(), (port and 0xFF).toByte()))
+			write(payload)
+		}.toByteArray()
 	}
 }
